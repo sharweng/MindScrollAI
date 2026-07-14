@@ -5,6 +5,10 @@
 
 import { getScoreColor, getScoreLabel, formatDuration, generateInsights } from '../utils/analytics.js';
 
+// ─── Local session clock (updates every 1s, no SW needed) ────────────────────
+let localSessionStartTime = null; // set when we first detect an active session
+let durationTickerInterval = null;
+
 // ─── Messaging helper ─────────────────────────────────────────────────────────
 function sendMsg(type, payload = {}) {
   return new Promise((resolve) => {
@@ -94,7 +98,7 @@ function renderInsights(stats, score) {
   insights.slice(0, 2).forEach((text) => {
     const div = document.createElement('div');
     div.className = 'insight-item';
-    div.textContent = text;
+    div.innerHTML = text;
     els.scoreInsights.appendChild(div);
   });
 }
@@ -106,6 +110,7 @@ function renderSession(session) {
     els.sessionCard.classList.remove('has-session');
     els.noSession.style.display = 'flex';
     els.sessionData.style.display = 'none';
+    localSessionStartTime = null;
     return;
   }
 
@@ -113,6 +118,11 @@ function renderSession(session) {
   els.sessionCard.classList.add('has-session');
   els.noSession.style.display = 'none';
   els.sessionData.style.display = 'block';
+
+  // Anchor local clock to session's reported start time (once only)
+  if (!localSessionStartTime) {
+    localSessionStartTime = Date.now() - (session.duration || 0);
+  }
 
   const intentLabels = {
     research:      '🔍 Research',
@@ -125,7 +135,10 @@ function renderSession(session) {
   const doomColor = doomPct > 70 ? '#ef4444' : doomPct > 40 ? '#f59e0b' : '#10b981';
 
   els.statSiteVal.textContent = session.hostname || '—';
-  els.statDurVal.textContent  = formatDuration(session.duration || 0);
+  // Duration is updated by the 1-second ticker below — just set once on first render
+  if (!durationTickerInterval) {
+    els.statDurVal.textContent = formatDuration(session.duration || 0);
+  }
   els.statIntentVal.textContent = intentLabels[session.intent] || '📱 Scrolling';
   els.statDoomVal.textContent = `${doomPct}%`;
   els.statDoomVal.style.color = doomColor;
@@ -141,14 +154,13 @@ function renderTodayStats(stats) {
 
 // ─── Render site toggles ──────────────────────────────────────────────────────
 const SITE_META = {
-  'tiktok.com':     { emoji: '🎵', name: 'TikTok' },
-  'instagram.com':  { emoji: '📸', name: 'Instagram' },
-  'facebook.com':   { emoji: '👥', name: 'Facebook' },
-  'twitter.com':    { emoji: '𝕏', name: 'Twitter' },
-  'x.com':          { emoji: '𝕏', name: 'X' },
-  'youtube.com':    { emoji: '▶️', name: 'YouTube' },
-  'reddit.com':     { emoji: '🤖', name: 'Reddit' },
-  'pinterest.com':  { emoji: '📌', name: 'Pinterest' },
+  'tiktok.com':    { icon: '<i class="fa-brands fa-tiktok"></i>',     name: 'TikTok' },
+  'instagram.com': { icon: '<i class="fa-brands fa-instagram"></i>',  name: 'Instagram' },
+  'facebook.com':  { icon: '<i class="fa-brands fa-facebook"></i>',   name: 'Facebook' },
+  'x.com':         { icon: '<i class="fa-brands fa-x-twitter"></i>',  name: 'X' },
+  'youtube.com':   { icon: '<i class="fa-brands fa-youtube"></i>',    name: 'YouTube' },
+  'reddit.com':    { icon: '<i class="fa-brands fa-reddit"></i>',     name: 'Reddit' },
+  'pinterest.com': { icon: '<i class="fa-brands fa-pinterest"></i>',  name: 'Pinterest' },
 };
 
 function renderSiteToggles(enabledSites) {
@@ -159,7 +171,7 @@ function renderSiteToggles(enabledSites) {
     row.className = 'site-row';
     row.innerHTML = `
       <div class="site-name">
-        <span class="site-emoji">${meta.emoji}</span>
+        <span class="site-fa-icon">${meta.icon}</span>
         <span>${meta.name}</span>
       </div>
       <label class="site-toggle" aria-label="Toggle ${meta.name}">
@@ -250,22 +262,50 @@ async function init() {
   // Render today stats
   renderTodayStats(stats);
 
-  // Render active session
+  // Render active session (initial)
   const sessions = sessionRes?.sessions || [];
   renderSession(sessions.length > 0 ? sessions[0] : null);
+
+  // ── 1-second ticker: updates duration display without hitting SW ──────────
+  durationTickerInterval = setInterval(() => {
+    if (localSessionStartTime && els.statDurVal && els.sessionData.style.display !== 'none') {
+      els.statDurVal.textContent = formatDuration(Date.now() - localSessionStartTime);
+    }
+  }, 1000);
+
+  // ── Every 10s: fetch fresh session metadata (doom score, intent, etc.) ────
+  setInterval(async () => {
+    const res = await sendMsg('GET_ALL_SESSIONS');
+    const freshSessions = res?.sessions || [];
+    if (freshSessions.length > 0) {
+      const s = freshSessions[0];
+      // Update doom score and intent (not duration — the 1s ticker handles that)
+      const doomPct = Math.round((s.doomScore || 0) * 100);
+      const intentLabels = {
+        research: '🔍 Research', entertainment: '🎭 Entertain.',
+        habitual: '🌀 Habitual', unknown: '📱 Scrolling',
+      };
+      if (els.statDoomVal) {
+        els.statDoomVal.textContent = `${doomPct}%`;
+        els.statDoomVal.style.color = doomPct > 70 ? '#ef4444' : doomPct > 40 ? '#f59e0b' : '#10b981';
+      }
+      if (els.statIntentVal) els.statIntentVal.textContent = intentLabels[s.intent] || '📱 Scrolling';
+      // Only anchor clock if not yet set
+      if (!localSessionStartTime) {
+        localSessionStartTime = Date.now() - (s.duration || 0);
+      }
+    } else {
+      // No active session anymore
+      renderSession(null);
+      localSessionStartTime = null;
+    }
+  }, 10000);
 
   // Render settings
   const settings = settingsRes?.settings || {};
   renderSiteToggles(settings.enabledSites || {});
   initSensitivitySlider(settings.sensitivity);
   initToggle(settings);
-
-  // Auto-refresh session every 10 seconds while popup is open
-  setInterval(async () => {
-    const res = await sendMsg('GET_ALL_SESSIONS');
-    const sessions = res?.sessions || [];
-    renderSession(sessions.length > 0 ? sessions[0] : null);
-  }, 10000);
 }
 
 init();

@@ -20,7 +20,6 @@ export const DEFAULT_SETTINGS = {
     'tiktok.com': true,
     'instagram.com': true,
     'facebook.com': true,
-    'twitter.com': true,
     'x.com': true,
     'youtube.com': true,
     'reddit.com': true,

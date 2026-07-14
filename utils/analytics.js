@@ -96,27 +96,27 @@ export function generateInsights(stats, score) {
   const sites = Object.keys(stats.siteStats || {});
 
   if (score >= 85) {
-    insights.push('🌟 Excellent digital wellness today! You\'re in great control.');
+    insights.push('<i class="fa-solid fa-star" style="color:#fcd34d"></i> Excellent digital wellness today! You\'re in great control.');
   } else if (score >= 70) {
-    insights.push('✅ Good balance today. Keep it up!');
+    insights.push('<i class="fa-solid fa-circle-check" style="color:#10b981"></i> Good balance today. Keep it up!');
   } else if (score >= 50) {
-    insights.push('⚡ Moderate scrolling detected. Consider a few more breaks.');
+    insights.push('<i class="fa-solid fa-bolt" style="color:#f59e0b"></i> Moderate scrolling detected. Consider a few more breaks.');
   } else {
-    insights.push('🔴 Heavy scrolling day. Tomorrow is a fresh start!');
+    insights.push('<i class="fa-solid fa-circle-xmark" style="color:#ef4444"></i> Heavy scrolling day. Tomorrow is a fresh start!');
   }
 
   if (scrollMinutes > 0) {
-    insights.push(`📱 ${scrollMinutes} min total on social media today.`);
+    insights.push(`<i class="fa-solid fa-mobile-screen" style="color:#a78bfa"></i> ${scrollMinutes} min total on social media today.`);
   }
 
   if (longestMin >= 30) {
-    insights.push(`⏱️ Your longest session was ${longestMin} min — try keeping sessions under 20 min.`);
+    insights.push(`<i class="fa-solid fa-clock" style="color:#f59e0b"></i> Your longest session was ${longestMin} min — try keeping sessions under 20 min.`);
   }
 
   if (breaks === 0 && scrollMinutes > 20) {
-    insights.push('💡 No breaks taken today. Even a 5-min break can reset your focus.');
+    insights.push('<i class="fa-solid fa-lightbulb" style="color:#fcd34d"></i> No breaks taken today. Even a 5-min break can reset your focus.');
   } else if (breaks > 0) {
-    insights.push(`☕ ${breaks} break${breaks > 1 ? 's' : ''} taken — great habit!`);
+    insights.push(`<i class="fa-solid fa-mug-hot" style="color:#10b981"></i> ${breaks} break${breaks > 1 ? 's' : ''} taken — great habit!`);
   }
 
   if (sites.length > 0) {
@@ -127,7 +127,7 @@ export function generateInsights(stats, score) {
     });
     const topMin = Math.round((stats.siteStats[topSite]?.time || 0) / 60000);
     if (topMin > 10) {
-      insights.push(`📊 Most time on ${topSite} (${topMin} min).`);
+      insights.push(`<i class="fa-solid fa-chart-bar" style="color:#06b6d4"></i> Most time on ${topSite} (${topMin} min).`);
     }
   }
 

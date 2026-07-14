@@ -3,6 +3,7 @@
  * Injected into social media pages via manifest content_scripts.
  * Uses shadow-safe class names (ms- prefix) to avoid conflicts.
  */
+@import url('https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css');
 
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap');
 

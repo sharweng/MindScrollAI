@@ -12,14 +12,13 @@ const $$ = (sel) => document.querySelectorAll(sel);
 
 // ─── Site metadata ────────────────────────────────────────────────────────────
 const SITE_META = {
-  'tiktok.com':    { emoji: '🎵', name: 'TikTok',     color: '#ee1d52' },
-  'instagram.com': { emoji: '📸', name: 'Instagram',  color: '#e1306c' },
-  'facebook.com':  { emoji: '👥', name: 'Facebook',   color: '#1877f2' },
-  'twitter.com':   { emoji: '𝕏',  name: 'Twitter',    color: '#1d9bf0' },
-  'x.com':         { emoji: '𝕏',  name: 'X',          color: '#1d9bf0' },
-  'youtube.com':   { emoji: '▶️', name: 'YouTube',    color: '#ff0000' },
-  'reddit.com':    { emoji: '🤖', name: 'Reddit',     color: '#ff4500' },
-  'pinterest.com': { emoji: '📌', name: 'Pinterest',  color: '#e60023' },
+  'tiktok.com':    { icon: '<i class="fa-brands fa-tiktok"></i>',     name: 'TikTok',    color: '#ee1d52' },
+  'instagram.com': { icon: '<i class="fa-brands fa-instagram"></i>',  name: 'Instagram', color: '#e1306c' },
+  'facebook.com':  { icon: '<i class="fa-brands fa-facebook"></i>',   name: 'Facebook',  color: '#1877f2' },
+  'x.com':         { icon: '<i class="fa-brands fa-x-twitter"></i>',  name: 'X',         color: '#1d9bf0' },
+  'youtube.com':   { icon: '<i class="fa-brands fa-youtube"></i>',    name: 'YouTube',   color: '#ff0000' },
+  'reddit.com':    { icon: '<i class="fa-brands fa-reddit"></i>',     name: 'Reddit',    color: '#ff4500' },
+  'pinterest.com': { icon: '<i class="fa-brands fa-pinterest"></i>',  name: 'Pinterest', color: '#e60023' },
 };
 
 // ─── Navigation ───────────────────────────────────────────────────────────────
@@ -388,11 +387,13 @@ function renderInsightCards(stats, score) {
   container.innerHTML = '';
 
   insights.forEach((text) => {
-    const emoji = text.match(/^(.*?)\s/)?.[1] || '💡';
-    const content = text.replace(/^[^\s]+\s/, '');
+    // text format: '<i class="..."></i> Content'
+    const iconMatch = text.match(/^(<i[^>]+><\/i>)/);
+    const iconHTML = iconMatch ? iconMatch[1] : '<i class="fa-solid fa-lightbulb" style="color:#fcd34d"></i>';
+    const content = text.replace(/^(<i[^>]+><\/i>)\s*/, '');
     const card = document.createElement('div');
     card.className = 'insight-card';
-    card.innerHTML = `<span class="insight-card-emoji">${emoji}</span>${content}`;
+    card.innerHTML = `<span class="insight-card-icon">${iconHTML}</span><span>${content}</span>`;
     container.appendChild(card);
   });
 }
@@ -426,7 +427,7 @@ async function renderSites() {
     card.className = 'site-card';
     card.innerHTML = `
       <div class="site-card-header">
-        <span class="site-card-emoji">${meta.emoji}</span>
+        <span class="site-card-fa-icon" style="color:${meta.color}">${meta.icon}</span>
         <div>
           <div class="site-card-name">${meta.name}</div>
         </div>
@@ -491,7 +492,7 @@ async function renderInsightsFull() {
 
   container.innerHTML = `
     <div class="insight-full-card">
-      <h3>📅 This Week</h3>
+      <h3><i class="fa-solid fa-calendar-week" style="color:#a78bfa; margin-right: 6px;"></i> This Week</h3>
       <ul>
         <li>Average wellness score: <strong>${weeklyAvgScore || '—'}</strong></li>
         <li>Average daily scroll time: <strong>${weeklyScrollMin} min</strong></li>
@@ -499,7 +500,7 @@ async function renderInsightsFull() {
       </ul>
     </div>
     <div class="insight-full-card">
-      <h3>🎯 Today's Snapshot</h3>
+      <h3><i class="fa-solid fa-bullseye" style="color:#10b981; margin-right: 6px;"></i> Today's Snapshot</h3>
       <ul>
         <li>Wellness score: <strong>${score}</strong> (${getScoreLabel(score)})</li>
         <li>Sessions: <strong>${stats.sessionsCount || 0}</strong></li>
@@ -508,7 +509,7 @@ async function renderInsightsFull() {
       </ul>
     </div>
     <div class="insight-full-card">
-      <h3>🛎️ Intervention Summary</h3>
+      <h3><i class="fa-solid fa-bell" style="color:#f59e0b; margin-right: 6px;"></i> Intervention Summary</h3>
       <ul>
         <li>Check-ins shown: <strong>${stats.interventionsShown || 0}</strong></li>
         <li>Breaks accepted: <strong>${stats.interventionsAccepted || 0}</strong></li>
@@ -517,7 +518,7 @@ async function renderInsightsFull() {
       </ul>
     </div>
     <div class="insight-full-card">
-      <h3>💡 Recommendation</h3>
+      <h3><i class="fa-solid fa-lightbulb" style="color:#fcd34d; margin-right: 6px;"></i> Recommendation</h3>
       <p>${getRecommendation(score, stats)}</p>
     </div>
   `;
@@ -592,7 +593,7 @@ async function renderSettings() {
       item.className = `settings-site-item ${isOn ? 'on' : ''}`;
       item.dataset.site = hostname;
       item.innerHTML = `
-        <span class="settings-site-emoji">${meta.emoji}</span>
+        <span class="settings-site-fa-icon" style="color:${meta.color}">${meta.icon}</span>
         <span class="settings-site-name">${meta.name}</span>
         <span class="settings-site-dot"></span>
       `;

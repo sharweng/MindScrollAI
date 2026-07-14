@@ -7,20 +7,27 @@
 (function () {
   'use strict';
 
-  // ─── Guard: prevent double-injection ──────────────────────────────────────
-  if (window.__mindscrollActive) return;
-  window.__mindscrollActive = true;
+  // ─── Guard: prevent double-injection, but allow re-injection after extension reload ──
+  // We store the runtime ID so if the extension reloads (same tab, same ID),
+  // the old dead script's flag won't block a fresh injection.
+  try {
+    const currentRuntimeId = chrome.runtime.id;
+    if (window.__mindscrollRuntimeId === currentRuntimeId && window.__mindscrollActive) return;
+    window.__mindscrollRuntimeId = currentRuntimeId;
+    window.__mindscrollActive = true;
+  } catch (e) {
+    return; // chrome.runtime not available
+  }
 
   // ─── Site Configuration ────────────────────────────────────────────────────
   const SITE_INFO = {
-    'tiktok.com': { name: 'TikTok', emoji: '🎵', color: '#ee1d52' },
-    'instagram.com': { name: 'Instagram', emoji: '📸', color: '#e1306c' },
-    'facebook.com': { name: 'Facebook', emoji: '👥', color: '#1877f2' },
-    'twitter.com': { name: 'X (Twitter)', emoji: '𝕏', color: '#1d9bf0' },
-    'x.com': { name: 'X', emoji: '𝕏', color: '#1d9bf0' },
-    'youtube.com': { name: 'YouTube', emoji: '▶️', color: '#ff0000' },
-    'reddit.com': { name: 'Reddit', emoji: '🤖', color: '#ff4500' },
-    'pinterest.com': { name: 'Pinterest', emoji: '📌', color: '#e60023' },
+    'tiktok.com':    { name: 'TikTok',    icon: 'fa-brands fa-tiktok',    color: '#ee1d52' },
+    'instagram.com': { name: 'Instagram', icon: 'fa-brands fa-instagram', color: '#e1306c' },
+    'facebook.com':  { name: 'Facebook',  icon: 'fa-brands fa-facebook',  color: '#1877f2' },
+    'x.com':         { name: 'X',         icon: 'fa-brands fa-x-twitter', color: '#1d9bf0' },
+    'youtube.com':   { name: 'YouTube',   icon: 'fa-brands fa-youtube',   color: '#ff0000' },
+    'reddit.com':    { name: 'Reddit',    icon: 'fa-brands fa-reddit',    color: '#ff4500' },
+    'pinterest.com': { name: 'Pinterest', icon: 'fa-brands fa-pinterest', color: '#e60023' },
   };
 
   const hostname = (() => {
@@ -30,7 +37,7 @@
     return location.hostname;
   })();
 
-  const siteInfo = SITE_INFO[hostname] || { name: hostname, emoji: '🌐', color: '#7c3aed' };
+  const siteInfo = SITE_INFO[hostname] || { name: hostname, icon: 'fa-solid fa-globe', color: '#7c3aed' };
 
   // ─── State ────────────────────────────────────────────────────────────────
   const state = {
@@ -146,21 +153,24 @@
 
   // ─── Signal 3: Scroll Velocity Score ─────────────────────────────────────
   function computeScrollVelocityScore() {
-    if (state.scrollEvents.length < 3) return 0;
+    // Work with even just 1 scroll event
+    if (state.scrollEvents.length === 0) return 0;
     const recent = state.scrollEvents.slice(-10);
     const avgVelocity = recent.reduce((s, e) => s + e.velocity, 0) / recent.length;
-    // Normalize: > 3 px/ms = frantic scrolling (score 1.0)
-    return Math.min(1.0, avgVelocity / 3.0);
+    // Normalize: > 2 px/ms = fast scrolling (score 1.0)
+    return Math.min(1.0, avgVelocity / 2.0);
   }
 
   // ─── Signal 4: Time Score ─────────────────────────────────────────────────
+  // More aggressive scale: 8 min = 0.4, 12 min = 0.65 (crosses threshold alone)
   function computeTimeScore() {
     const elapsed = (Date.now() - state.startTime) / 1000 / 60; // minutes
-    if (elapsed < 5) return 0;
-    if (elapsed < 10) return 0.2;
-    if (elapsed < 20) return 0.4;
-    if (elapsed < 30) return 0.6;
-    if (elapsed < 45) return 0.8;
+    if (elapsed < 3)  return 0;
+    if (elapsed < 5)  return 0.15;
+    if (elapsed < 8)  return 0.35;
+    if (elapsed < 12) return 0.60;
+    if (elapsed < 18) return 0.75;
+    if (elapsed < 25) return 0.88;
     return 1.0;
   }
 
@@ -202,12 +212,13 @@
 
   // ─── Doom Score Computation ───────────────────────────────────────────────
   function computeDoomScore() {
+    // Time is the dominant signal — if you've been scrolling long, that IS doomscrolling
     const weights = {
-      time: 0.25,
+      time: 0.40,        // raised from 0.25 — time is the clearest signal
       velocity: 0.20,
-      repetition: 0.20,
-      sessionLength: 0.20,
-      temporal: 0.15,
+      repetition: 0.15,
+      sessionLength: 0.15,
+      temporal: 0.10,
     };
 
     const timeScore = computeTimeScore();
@@ -215,9 +226,8 @@
     const repetitionScore = computeRepetitionScore();
     const temporalScore = computeTemporalScore();
 
-    // Session length (using scroll distance as proxy)
-    const distanceMB = state.scrollDistance / 10000; // normalized
-    const sessionLengthScore = Math.min(1.0, distanceMB / 50);
+    // Session length: normalize by pixels. ~3000px scroll = light, ~30000px = heavy
+    const sessionLengthScore = Math.min(1.0, state.scrollDistance / 30000);
 
     const score =
       timeScore * weights.time +
@@ -242,8 +252,11 @@
 
     state.doomScore = computeDoomScore();
     state.intent = classifyIntent();
+    const elapsedMs = Date.now() - state.startTime;
 
     const response = await sendMsg('SESSION_UPDATE', {
+      hostname,                                          // so SW can rebuild session if restarted
+      elapsedMs,                                         // so SW can restore session start time
       scrollDistance: state.scrollDistance,
       scrollVelocityAvg: computeScrollVelocityScore(),
       doomScore: state.doomScore,
@@ -251,21 +264,45 @@
       intent: state.intent,
     });
 
-    if (!response) return;
+    // ── SW restart recovery: if session was lost, re-register it ──────────────
+    if (!response || response.reason === 'no-session') {
+      await sendMsg('SESSION_START', { hostname });
+      return; // will re-check next tick
+    }
 
-    const shouldIntervene = response.shouldIntervene && !isInCooldown() && !state.interventionShown;
+    // ── Hard time-based trigger (independent of doom score) ───────────────────
+    // After 10 minutes of continuous scrolling → always intervene, regardless of score
+    const elapsedMin = elapsedMs / 60000;
+    const hardTimeTrigger = elapsedMin >= 10;
+
+    const shouldIntervene =
+      (response.shouldIntervene || hardTimeTrigger) &&
+      !isInCooldown() &&
+      !state.interventionShown;
 
     if (shouldIntervene) {
-      showIntervention(response.sessionDuration);
+      showIntervention(response.sessionDuration || elapsedMs);
     }
   }
 
   // ─── Session Lifecycle ────────────────────────────────────────────────────
-  async function startSession() {
+  async function startSession(retryCount = 0) {
     if (state.sessionActive) return;
 
     const response = await sendMsg('SESSION_START', { hostname });
-    if (!response || !response.ok) return;
+
+    if (!response) {
+      // SW might be waking up — retry with backoff (up to 4 times)
+      if (retryCount < 4) {
+        setTimeout(() => startSession(retryCount + 1), 1500 * (retryCount + 1));
+      }
+      return;
+    }
+
+    if (!response.ok) {
+      console.log('[MindScroll] Session blocked:', response.reason);
+      return;
+    }
 
     state.sessionActive = true;
     state.startTime = Date.now();
@@ -273,14 +310,17 @@
     // Scroll listener
     window.addEventListener('scroll', handleScroll, { passive: true });
 
-    // Update loop every 15 seconds
-    state.updateInterval = setInterval(updateLoop, 15000);
+    // Update loop every 10 seconds (was 15s)
+    state.updateInterval = setInterval(updateLoop, 10000);
 
-    // Content capture every 30 seconds
-    state.textCaptureInterval = setInterval(captureVisibleText, 30000);
+    // Content capture every 20 seconds
+    state.textCaptureInterval = setInterval(captureVisibleText, 20000);
 
-    // Initial capture after 5 seconds
-    setTimeout(captureVisibleText, 5000);
+    // Initial capture after 3 seconds
+    setTimeout(captureVisibleText, 3000);
+
+    // Run an initial check after 30 seconds to catch early habitual scrolling
+    setTimeout(updateLoop, 30000);
   }
 
   async function endSession() {
@@ -311,10 +351,10 @@
 
     const elapsed = formatDuration(sessionDuration || Date.now() - state.startTime);
     const intentLabels = {
-      research: '🔍 Research Mode',
-      entertainment: '🎭 Entertainment Mode',
-      habitual: '🌀 Habitual Scrolling',
-      unknown: '📱 Scrolling Session',
+      research:      '<i class="fa-solid fa-magnifying-glass"></i> Research Mode',
+      entertainment: '<i class="fa-solid fa-film"></i> Entertainment Mode',
+      habitual:      '<i class="fa-solid fa-rotate"></i> Habitual Scrolling',
+      unknown:       '<i class="fa-solid fa-mobile-screen"></i> Scrolling Session',
     };
     const intentLabel = intentLabels[state.intent] || intentLabels.unknown;
 
@@ -374,21 +414,21 @@
 
           <div class="ms-actions">
             <button class="ms-btn ms-btn-primary" id="ms-take-break">
-              <span class="ms-btn-icon">🧘</span>
+              <span class="ms-btn-icon"><i class="fa-solid fa-spa"></i></span>
               <span class="ms-btn-content">
                 <span class="ms-btn-label">Take a Break</span>
                 <span class="ms-btn-desc">5 min mindful pause</span>
               </span>
             </button>
             <button class="ms-btn ms-btn-secondary" id="ms-summarize">
-              <span class="ms-btn-icon">📋</span>
+              <span class="ms-btn-icon"><i class="fa-solid fa-list-check"></i></span>
               <span class="ms-btn-content">
                 <span class="ms-btn-label">Summarize Session</span>
                 <span class="ms-btn-desc">What did I miss?</span>
               </span>
             </button>
             <button class="ms-btn ms-btn-tertiary" id="ms-focus-timer">
-              <span class="ms-btn-icon">⏱️</span>
+              <span class="ms-btn-icon"><i class="fa-solid fa-clock"></i></span>
               <span class="ms-btn-content">
                 <span class="ms-btn-label">Set Focus Timer</span>
                 <span class="ms-btn-desc">Return in 30 min</span>
@@ -398,13 +438,13 @@
         </div>
 
         <div class="ms-summary-panel" id="ms-summary-panel" style="display:none;">
-          <div class="ms-summary-header">📋 Session Summary</div>
+          <div class="ms-summary-header"><i class="fa-solid fa-list-check"></i> Session Summary</div>
           <div class="ms-summary-content" id="ms-summary-content">Generating summary…</div>
-          <button class="ms-summary-close" id="ms-summary-back">← Back</button>
+          <button class="ms-summary-close" id="ms-summary-back"><i class="fa-solid fa-arrow-left"></i> Back</button>
         </div>
 
         <div class="ms-break-panel" id="ms-break-panel" style="display:none;">
-          <div class="ms-break-icon">🧘</div>
+          <div class="ms-break-icon"><i class="fa-solid fa-spa"></i></div>
           <div class="ms-break-title">Take a breath</div>
           <div class="ms-break-countdown" id="ms-break-countdown">5:00</div>
           <div class="ms-break-msg">Step away and return refreshed.</div>
@@ -412,14 +452,14 @@
         </div>
 
         <div class="ms-focus-panel" id="ms-focus-panel" style="display:none;">
-          <div class="ms-focus-title">⏱️ Set a Return Timer</div>
+          <div class="ms-focus-title"><i class="fa-solid fa-clock"></i> Set a Return Timer</div>
           <div class="ms-focus-options">
             <button class="ms-focus-opt" data-minutes="15">15 min</button>
             <button class="ms-focus-opt" data-minutes="30">30 min</button>
             <button class="ms-focus-opt" data-minutes="60">1 hour</button>
           </div>
           <div class="ms-focus-msg">We'll remind you when it's time to return.</div>
-          <button class="ms-focus-back" id="ms-focus-back">← Back</button>
+          <button class="ms-focus-back" id="ms-focus-back"><i class="fa-solid fa-arrow-left"></i> Back</button>
         </div>
 
         <div class="ms-footer">
@@ -587,5 +627,7 @@
   });
 
   // ─── Initialize ───────────────────────────────────────────────────────────
-  startSession();
+  if (!document.hidden) {
+    startSession();
+  }
 })();

@@ -447,7 +447,13 @@ body {
   color: var(--text-md);
 }
 
-.site-emoji { font-size: 13px; }
+.site-fa-icon {
+  font-size: 14px;
+  width: 18px;
+  text-align: center;
+  color: var(--text-md);
+  transition: color 0.2s ease;
+}
 
 .site-toggle {
   position: relative;

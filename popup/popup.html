@@ -7,6 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css" />
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
@@ -66,7 +67,7 @@
       </div>
       <div class="session-card" id="session-card">
         <div class="no-session" id="no-session">
-          <span class="no-session-icon">😴</span>
+          <span class="no-session-icon"><i class="fa-solid fa-moon"></i></span>
           <span>No active session on tracked sites</span>
         </div>
         <div class="session-data" id="session-data" style="display:none">
@@ -94,25 +95,25 @@
 
     <!-- ── Today's Summary ────────────────────────────────────────── -->
     <section class="today-section">
-      <div class="section-label">📊 Today at a Glance</div>
+      <div class="section-label"><i class="fa-solid fa-chart-bar"></i> Today at a Glance</div>
       <div class="today-grid">
         <div class="today-card">
-          <div class="today-icon">⏱️</div>
+          <div class="today-icon"><i class="fa-solid fa-clock"></i></div>
           <div class="today-value" id="today-scroll-time">—</div>
           <div class="today-label">Scroll Time</div>
         </div>
         <div class="today-card">
-          <div class="today-icon">🧘</div>
+          <div class="today-icon"><i class="fa-solid fa-spa"></i></div>
           <div class="today-value" id="today-breaks">0</div>
           <div class="today-label">Breaks Taken</div>
         </div>
         <div class="today-card">
-          <div class="today-icon">🛎️</div>
+          <div class="today-icon"><i class="fa-solid fa-bell"></i></div>
           <div class="today-value" id="today-interventions">0</div>
           <div class="today-label">Check-ins</div>
         </div>
         <div class="today-card">
-          <div class="today-icon">📅</div>
+          <div class="today-icon"><i class="fa-solid fa-calendar-days"></i></div>
           <div class="today-value" id="today-sessions">0</div>
           <div class="today-label">Sessions</div>
         </div>
@@ -121,7 +122,7 @@
 
     <!-- ── Quick Settings ─────────────────────────────────────────── -->
     <section class="settings-section" id="settings-section">
-      <div class="section-label">⚙️ Quick Settings</div>
+      <div class="section-label"><i class="fa-solid fa-gear"></i> Quick Settings</div>
       <div class="settings-card">
         <div class="setting-row">
           <span class="setting-label">Sensitivity</span>
@@ -143,11 +144,11 @@
     <!-- ── Footer ─────────────────────────────────────────────────── -->
     <footer class="popup-footer">
       <button class="dashboard-btn" id="open-dashboard-btn">
-        <span>📈</span>
+        <i class="fa-solid fa-chart-line"></i>
         Open Full Dashboard
       </button>
       <div class="footer-meta">
-        <span class="privacy-badge">🔒 100% Private</span>
+        <span class="privacy-badge"><i class="fa-solid fa-lock"></i> 100% Private</span>
         <span class="version-badge">v1.0</span>
       </div>
     </footer>

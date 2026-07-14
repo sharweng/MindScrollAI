@@ -392,10 +392,10 @@ body {
   border-color: var(--border-v);
 }
 
-.insight-card-emoji {
-  font-size: 20px;
+.insight-card-icon {
+  font-size: 22px;
   display: block;
-  margin-bottom: 8px;
+  margin-bottom: 12px;
 }
 
 /* ── Sites Grid ──────────────────────────────────────────────────── */
@@ -426,7 +426,14 @@ body {
   margin-bottom: 14px;
 }
 
-.site-card-emoji { font-size: 22px; }
+.site-card-fa-icon {
+  font-size: 24px;
+  width: 30px;
+  text-align: center;
+  flex-shrink: 0;
+  filter: drop-shadow(0 0 6px currentColor);
+  opacity: 0.9;
+}
 
 .site-card-name {
   font-family: var(--font-head);
@@ -698,7 +705,12 @@ body {
 .settings-site-item:hover { border-color: var(--border-v); }
 .settings-site-item.on { border-color: rgba(124,58,237,0.35); background: rgba(124,58,237,0.06); }
 
-.settings-site-emoji { font-size: 20px; }
+.settings-site-emoji,
+.settings-site-fa-icon {
+  font-size: 20px;
+  width: 24px;
+  text-align: center;
+}
 .settings-site-name { font-size: 10px; color: var(--text-md); text-align: center; }
 
 .settings-site-dot {

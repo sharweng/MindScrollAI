@@ -75,9 +75,19 @@ async function handleMessage(message, sender) {
     }
 
     case 'SESSION_UPDATE': {
-      const { scrollDistance, scrollVelocityAvg, doomScore, capturedTexts, intent } = payload;
-      const session = activeSessions.get(tabId);
-      if (!session) return { ok: false };
+      const { scrollDistance, scrollVelocityAvg, doomScore, capturedTexts, intent, hostname: payloadHost, elapsedMs } = payload;
+      let session = activeSessions.get(tabId);
+
+      if (!session) {
+        // ── Service worker was restarted and lost in-memory state ──────────────
+        // Rebuild session from the content script's payload so we don't lose tracking
+        if (!payloadHost) return { ok: false, reason: 'no-session' };
+        session = createSession(tabId, payloadHost);
+        // Restore the real start time using elapsed time reported by content script
+        session.startTime = Date.now() - (elapsedMs || 0);
+        activeSessions.set(tabId, session);
+        console.log('[MindScroll SW] Session rebuilt for tab', tabId, payloadHost);
+      }
 
       session.scrollDistance = scrollDistance;
       session.scrollVelocityAvg = scrollVelocityAvg;
@@ -344,13 +354,50 @@ chrome.runtime.onInstalled.addListener(async (details) => {
 
     // Schedule daily wellness update
     chrome.alarms.create('daily_wellness_update', {
-      periodInMinutes: 30, // refresh score every 30 min
+      periodInMinutes: 30,
     });
 
     console.log('[MindScroll AI] Installed successfully!');
 
     // Open dashboard on install
     chrome.tabs.create({ url: chrome.runtime.getURL('dashboard/dashboard.html') });
+  }
+
+  // ── On install AND update: inject into already-open matching tabs ──────────
+  // Without this, users need to manually refresh every tracked tab.
+  const matchPatterns = [
+    'tiktok.com', 'instagram.com', 'facebook.com',
+    'x.com', 'youtube.com', 'reddit.com', 'pinterest.com',
+  ];
+
+  try {
+    const tabs = await chrome.tabs.query({});
+    for (const tab of tabs) {
+      if (!tab.url || !tab.id) continue;
+      if (!matchPatterns.some((p) => tab.url.includes(p))) continue;
+
+      try {
+        // Clear stale guard so re-injection works
+        await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          func: () => { window.__mindscrollActive = false; },
+        });
+        // Inject content script + CSS
+        await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          files: ['content/content.js'],
+        });
+        await chrome.scripting.insertCSS({
+          target: { tabId: tab.id },
+          files: ['content/content.css'],
+        });
+        console.log('[MindScroll AI] Injected into existing tab:', tab.url);
+      } catch (e) {
+        // Some tabs are not injectable (e.g., chrome:// pages)
+      }
+    }
+  } catch (e) {
+    console.warn('[MindScroll AI] Could not inject into existing tabs:', e);
   }
 });
 
