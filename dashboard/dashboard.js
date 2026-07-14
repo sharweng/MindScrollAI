@@ -1,0 +1,648 @@
+/**
+ * MindScroll AI — Dashboard Script
+ * Loads analytics data and renders all charts and UI components.
+ */
+
+import { formatDuration, getScoreColor, getScoreLabel, generateInsights, computeWellnessScore } from '../utils/analytics.js';
+import { getAllDailyStats, getWellnessScores, getSettings, saveSettings, getDailyStats, getInterventionLog } from '../utils/storage.js';
+
+// ─── DOM helpers ──────────────────────────────────────────────────────────────
+const $ = (id) => document.getElementById(id);
+const $$ = (sel) => document.querySelectorAll(sel);
+
+// ─── Site metadata ────────────────────────────────────────────────────────────
+const SITE_META = {
+  'tiktok.com':    { emoji: '🎵', name: 'TikTok',     color: '#ee1d52' },
+  'instagram.com': { emoji: '📸', name: 'Instagram',  color: '#e1306c' },
+  'facebook.com':  { emoji: '👥', name: 'Facebook',   color: '#1877f2' },
+  'twitter.com':   { emoji: '𝕏',  name: 'Twitter',    color: '#1d9bf0' },
+  'x.com':         { emoji: '𝕏',  name: 'X',          color: '#1d9bf0' },
+  'youtube.com':   { emoji: '▶️', name: 'YouTube',    color: '#ff0000' },
+  'reddit.com':    { emoji: '🤖', name: 'Reddit',     color: '#ff4500' },
+  'pinterest.com': { emoji: '📌', name: 'Pinterest',  color: '#e60023' },
+};
+
+// ─── Navigation ───────────────────────────────────────────────────────────────
+let chartsRendered = new Set();
+
+function initNav() {
+  $$('.nav-item').forEach((item) => {
+    item.addEventListener('click', (e) => {
+      e.preventDefault();
+      const section = item.dataset.section;
+      switchSection(section);
+    });
+  });
+}
+
+function switchSection(name) {
+  $$('.nav-item').forEach((i) => i.classList.remove('active'));
+  $$('.dash-section').forEach((s) => s.classList.add('hidden'));
+
+  const navItem = document.querySelector(`[data-section="${name}"]`);
+  if (navItem) navItem.classList.add('active');
+
+  const section = $(`section-${name}`);
+  if (section) section.classList.remove('hidden');
+
+  // Lazy render charts
+  if (name === 'trends' && !chartsRendered.has('trends')) {
+    chartsRendered.add('trends');
+    renderTrendCharts();
+  }
+}
+
+// ─── Overview ─────────────────────────────────────────────────────────────────
+async function renderOverview() {
+  // Date display
+  const now = new Date();
+  const dateStr = now.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+  const el = $('today-date-badge');
+  if (el) el.textContent = dateStr;
+
+  // Load data
+  const [stats, scores] = await Promise.all([
+    getDailyStats(),
+    getWellnessScores(7),
+  ]);
+
+  const todayScore = stats.wellnessScore ?? computeWellnessScore(stats);
+
+  // KPI Ring
+  renderKPIRing(todayScore);
+
+  // KPI values
+  $('kpi-scroll-time').textContent = formatDuration(stats.totalScrollTime || 0);
+  $('kpi-breaks').textContent = stats.breaksTaken || 0;
+
+  const shown = stats.interventionsShown || 0;
+  const accepted = stats.interventionsAccepted || 0;
+  $('kpi-accept-rate').textContent = shown > 0 ? `${accepted}/${shown}` : '—';
+  $('kpi-accept-sub').textContent = shown > 0 ? `${Math.round((accepted / shown) * 100)}% acceptance` : 'no check-ins yet';
+
+  // Trend vs yesterday
+  const yesterday = scores[scores.length - 2];
+  const yesterdayScore = yesterday?.score ?? null;
+  if (yesterdayScore !== null) {
+    const diff = todayScore - yesterdayScore;
+    const trendEl = $('kpi-trend');
+    if (diff > 0) {
+      trendEl.textContent = `↑ +${diff} vs yesterday`;
+      trendEl.style.color = '#10b981';
+    } else if (diff < 0) {
+      trendEl.textContent = `↓ ${diff} vs yesterday`;
+      trendEl.style.color = '#ef4444';
+    } else {
+      trendEl.textContent = `= Same as yesterday`;
+      trendEl.style.color = '#67e8f9';
+    }
+  }
+
+  // Wellness chart
+  renderWellnessChart(scores);
+
+  // Insight cards
+  renderInsightCards(stats, todayScore);
+}
+
+function renderKPIRing(score) {
+  const KPI_CIRCUMFERENCE = 2 * Math.PI * 33; // r=33
+  const fill = $('kpi-ring-fill');
+  const num  = $('kpi-score-num');
+  const lbl  = $('kpi-score-lbl');
+
+  if (!fill || !num) return;
+
+  const clamped = Math.max(0, Math.min(100, score || 0));
+  const offset = KPI_CIRCUMFERENCE - (clamped / 100) * KPI_CIRCUMFERENCE;
+
+  requestAnimationFrame(() => {
+    fill.style.strokeDashoffset = offset;
+  });
+
+  num.textContent = clamped;
+  lbl.textContent = getScoreLabel(clamped).toUpperCase();
+
+  // Gradient color
+  const startStop = $('kpi-g-start');
+  const endStop   = $('kpi-g-end');
+  if (startStop && endStop) {
+    if (clamped >= 70) {
+      startStop.setAttribute('stop-color', '#10b981');
+      endStop.setAttribute('stop-color', '#06b6d4');
+    } else if (clamped >= 50) {
+      startStop.setAttribute('stop-color', '#f59e0b');
+      endStop.setAttribute('stop-color', '#06b6d4');
+    } else {
+      startStop.setAttribute('stop-color', '#ef4444');
+      endStop.setAttribute('stop-color', '#f97316');
+    }
+  }
+}
+
+// ─── Canvas Chart Utilities ───────────────────────────────────────────────────
+function drawLineChart(canvas, data, options = {}) {
+  const {
+    color = '#7c3aed',
+    color2 = '#06b6d4',
+    labels = [],
+    max = null,
+    unit = '',
+    gradient = true,
+  } = options;
+
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.getBoundingClientRect();
+  canvas.width = rect.width * dpr;
+  canvas.height = rect.height * dpr;
+  ctx.scale(dpr, dpr);
+
+  const W = rect.width;
+  const H = rect.height;
+  const PAD = { top: 20, right: 20, bottom: 36, left: 46 };
+  const innerW = W - PAD.left - PAD.right;
+  const innerH = H - PAD.top - PAD.bottom;
+
+  ctx.clearRect(0, 0, W, H);
+
+  // Filter null values
+  const validData = data.filter((d) => d !== null && d !== undefined);
+  const dataMax = max || Math.max(...validData, 10);
+  const dataMin = 0;
+
+  const pointX = (i) => PAD.left + (i / (data.length - 1)) * innerW;
+  const pointY = (v) => PAD.top + innerH - ((v - dataMin) / (dataMax - dataMin)) * innerH;
+
+  // Grid lines
+  const gridCount = 4;
+  ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= gridCount; i++) {
+    const y = PAD.top + (i / gridCount) * innerH;
+    ctx.beginPath();
+    ctx.moveTo(PAD.left, y);
+    ctx.lineTo(W - PAD.right, y);
+    ctx.stroke();
+
+    // Y labels
+    const val = Math.round(dataMax - (i / gridCount) * dataMax);
+    ctx.fillStyle = 'rgba(255,255,255,0.25)';
+    ctx.font = '9px Inter, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(val + unit, PAD.left - 6, y + 3);
+  }
+
+  // Gradient fill
+  if (gradient) {
+    const gradFill = ctx.createLinearGradient(0, PAD.top, 0, PAD.top + innerH);
+    gradFill.addColorStop(0, color.replace(')', ',0.25)').replace('rgb', 'rgba'));
+    gradFill.addColorStop(1, 'rgba(0,0,0,0)');
+
+    ctx.beginPath();
+    const firstValid = data.findIndex((d) => d !== null);
+    if (firstValid >= 0) {
+      ctx.moveTo(pointX(firstValid), pointY(data[firstValid]));
+      for (let i = firstValid + 1; i < data.length; i++) {
+        if (data[i] !== null) ctx.lineTo(pointX(i), pointY(data[i]));
+      }
+      ctx.lineTo(pointX(data.length - 1), PAD.top + innerH);
+      ctx.lineTo(pointX(firstValid), PAD.top + innerH);
+      ctx.closePath();
+      ctx.fillStyle = gradFill;
+      ctx.fill();
+    }
+  }
+
+  // Gradient line
+  const lineGrad = ctx.createLinearGradient(PAD.left, 0, W - PAD.right, 0);
+  lineGrad.addColorStop(0, color);
+  lineGrad.addColorStop(1, color2);
+
+  ctx.beginPath();
+  ctx.strokeStyle = lineGrad;
+  ctx.lineWidth = 2.5;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  let first = true;
+  for (let i = 0; i < data.length; i++) {
+    if (data[i] === null) continue;
+    if (first) {
+      ctx.moveTo(pointX(i), pointY(data[i]));
+      first = false;
+    } else {
+      ctx.lineTo(pointX(i), pointY(data[i]));
+    }
+  }
+  ctx.stroke();
+
+  // Data points
+  for (let i = 0; i < data.length; i++) {
+    if (data[i] === null) continue;
+    ctx.beginPath();
+    ctx.arc(pointX(i), pointY(data[i]), 4, 0, Math.PI * 2);
+    ctx.fillStyle = i === data.length - 1 ? '#ffffff' : color2;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.4)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  // X labels
+  ctx.fillStyle = 'rgba(255,255,255,0.3)';
+  ctx.font = '9px Inter, sans-serif';
+  ctx.textAlign = 'center';
+  for (let i = 0; i < labels.length; i++) {
+    ctx.fillText(labels[i], pointX(i), H - 8);
+  }
+}
+
+function drawBarChart(canvas, data, options = {}) {
+  const { labels = [], color = '#7c3aed', color2 = '#06b6d4', unit = '', max = null } = options;
+  const ctx = canvas.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.getBoundingClientRect();
+  canvas.width = rect.width * dpr;
+  canvas.height = rect.height * dpr;
+  ctx.scale(dpr, dpr);
+
+  const W = rect.width;
+  const H = rect.height;
+  const PAD = { top: 20, right: 20, bottom: 36, left: 46 };
+  const innerW = W - PAD.left - PAD.right;
+  const innerH = H - PAD.top - PAD.bottom;
+
+  ctx.clearRect(0, 0, W, H);
+
+  const validData = data.filter((d) => d !== null && d !== undefined);
+  const dataMax = max || Math.max(...validData, 1);
+
+  const barW = (innerW / data.length) * 0.55;
+  const barGap = (innerW / data.length) * 0.45;
+  const barStep = barW + barGap;
+
+  // Grid
+  ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const y = PAD.top + (i / 4) * innerH;
+    ctx.beginPath();
+    ctx.moveTo(PAD.left, y);
+    ctx.lineTo(W - PAD.right, y);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.25)';
+    ctx.font = '9px Inter, sans-serif';
+    ctx.textAlign = 'right';
+    const val = Math.round(dataMax - (i / 4) * dataMax);
+    ctx.fillText(val + unit, PAD.left - 6, y + 3);
+  }
+
+  // Bars
+  for (let i = 0; i < data.length; i++) {
+    if (data[i] === null) continue;
+    const barH = ((data[i] - 0) / (dataMax - 0)) * innerH;
+    const x = PAD.left + i * barStep + barGap / 2;
+    const y = PAD.top + innerH - barH;
+
+    const barGrad = ctx.createLinearGradient(0, y, 0, y + barH);
+    barGrad.addColorStop(0, color);
+    barGrad.addColorStop(1, color2 + '80');
+
+    ctx.beginPath();
+    ctx.roundRect(x, y, barW, barH, [4, 4, 0, 0]);
+    ctx.fillStyle = barGrad;
+    ctx.fill();
+  }
+
+  // X labels
+  ctx.fillStyle = 'rgba(255,255,255,0.3)';
+  ctx.font = '9px Inter, sans-serif';
+  ctx.textAlign = 'center';
+  for (let i = 0; i < labels.length; i++) {
+    const x = PAD.left + i * barStep + barGap / 2 + barW / 2;
+    ctx.fillText(labels[i], x, H - 8);
+  }
+}
+
+// ─── Wellness Chart ───────────────────────────────────────────────────────────
+function renderWellnessChart(scores) {
+  const canvas = $('wellness-chart');
+  if (!canvas) return;
+
+  const data = scores.map((s) => s.score);
+  const labels = scores.map((s) => s.displayDate);
+
+  // Need canvas size
+  requestAnimationFrame(() => {
+    drawLineChart(canvas, data, {
+      color: '#7c3aed',
+      color2: '#06b6d4',
+      labels,
+      max: 100,
+      gradient: true,
+    });
+  });
+}
+
+// ─── Trend Charts ─────────────────────────────────────────────────────────────
+async function renderTrendCharts() {
+  const history = await getAllDailyStats(7);
+  const labels = history.map((d) => d.displayDate);
+
+  // Scroll time chart
+  const scrollCanvas = $('scroll-time-chart');
+  if (scrollCanvas) {
+    const scrollData = history.map((d) => Math.round((d.totalScrollTime || 0) / 60000));
+    requestAnimationFrame(() => {
+      drawBarChart(scrollCanvas, scrollData, {
+        labels,
+        color: '#7c3aed',
+        color2: '#06b6d4',
+        unit: 'm',
+      });
+    });
+  }
+
+  // Sessions chart
+  const sessionsCanvas = $('sessions-chart');
+  if (sessionsCanvas) {
+    const sessionsData = history.map((d) => d.sessionsCount || 0);
+    requestAnimationFrame(() => {
+      drawBarChart(sessionsCanvas, sessionsData, {
+        labels,
+        color: '#06b6d4',
+        color2: '#a78bfa',
+        unit: '',
+      });
+    });
+  }
+}
+
+// ─── Insight Cards ────────────────────────────────────────────────────────────
+function renderInsightCards(stats, score) {
+  const container = $('insights-cards');
+  if (!container) return;
+
+  const insights = generateInsights(stats, score);
+  container.innerHTML = '';
+
+  insights.forEach((text) => {
+    const emoji = text.match(/^(.*?)\s/)?.[1] || '💡';
+    const content = text.replace(/^[^\s]+\s/, '');
+    const card = document.createElement('div');
+    card.className = 'insight-card';
+    card.innerHTML = `<span class="insight-card-emoji">${emoji}</span>${content}`;
+    container.appendChild(card);
+  });
+}
+
+// ─── Per-Site Section ─────────────────────────────────────────────────────────
+async function renderSites() {
+  const stats = await getDailyStats();
+  const siteStats = stats.siteStats || {};
+  const container = $('sites-grid');
+  if (!container) return;
+
+  const totalTime = Object.values(siteStats).reduce((s, v) => s + (v.time || 0), 0);
+
+  if (Object.keys(siteStats).length === 0) {
+    container.innerHTML = `
+      <div style="grid-column:1/-1;text-align:center;padding:40px;color:rgba(255,255,255,0.3)">
+        <div style="font-size:36px;margin-bottom:12px">📊</div>
+        <div>No site data yet. Start browsing tracked sites to see your breakdown.</div>
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = '';
+
+  for (const [hostname, data] of Object.entries(siteStats)) {
+    const meta = SITE_META[hostname] || { emoji: '🌐', name: hostname, color: '#7c3aed' };
+    const pct = totalTime > 0 ? Math.round(((data.time || 0) / totalTime) * 100) : 0;
+
+    const card = document.createElement('div');
+    card.className = 'site-card';
+    card.innerHTML = `
+      <div class="site-card-header">
+        <span class="site-card-emoji">${meta.emoji}</span>
+        <div>
+          <div class="site-card-name">${meta.name}</div>
+        </div>
+      </div>
+      <div class="site-card-stats">
+        <div class="site-stat">
+          <div class="site-stat-val">${formatDuration(data.time || 0)}</div>
+          <div class="site-stat-lbl">Time</div>
+        </div>
+        <div class="site-stat">
+          <div class="site-stat-val">${data.sessions || 0}</div>
+          <div class="site-stat-lbl">Sessions</div>
+        </div>
+        <div class="site-stat">
+          <div class="site-stat-val">${formatDuration(data.longestSession || 0)}</div>
+          <div class="site-stat-lbl">Longest</div>
+        </div>
+      </div>
+      <div class="site-bar-wrap">
+        <div class="site-bar-label">
+          <span>Share of total</span>
+          <span>${pct}%</span>
+        </div>
+        <div class="site-bar-track">
+          <div class="site-bar-fill" style="width: ${pct}%; background: linear-gradient(90deg, ${meta.color}80, ${meta.color})"></div>
+        </div>
+      </div>
+    `;
+    container.appendChild(card);
+  }
+}
+
+// ─── Insights Full ────────────────────────────────────────────────────────────
+async function renderInsightsFull() {
+  const [stats, history] = await Promise.all([
+    getDailyStats(),
+    getAllDailyStats(7),
+  ]);
+
+  const score = stats.wellnessScore ?? computeWellnessScore(stats);
+  const container = $('insights-full');
+  if (!container) return;
+
+  // Compute weekly averages
+  const weeklyAvgScore = Math.round(
+    history.filter((d) => d.wellnessScore).reduce((s, d) => s + d.wellnessScore, 0) /
+    Math.max(1, history.filter((d) => d.wellnessScore).length)
+  );
+
+  const weeklyScrollMin = Math.round(
+    history.reduce((s, d) => s + (d.totalScrollTime || 0), 0) / 7 / 60000
+  );
+
+  const topSites = Object.entries(stats.siteStats || {})
+    .sort((a, b) => (b[1].time || 0) - (a[1].time || 0))
+    .slice(0, 3)
+    .map(([host]) => (SITE_META[host]?.name || host));
+
+  const acceptRate = stats.interventionsShown > 0
+    ? Math.round((stats.interventionsAccepted / stats.interventionsShown) * 100)
+    : null;
+
+  container.innerHTML = `
+    <div class="insight-full-card">
+      <h3>📅 This Week</h3>
+      <ul>
+        <li>Average wellness score: <strong>${weeklyAvgScore || '—'}</strong></li>
+        <li>Average daily scroll time: <strong>${weeklyScrollMin} min</strong></li>
+        <li>Top sites: <strong>${topSites.join(', ') || 'None tracked yet'}</strong></li>
+      </ul>
+    </div>
+    <div class="insight-full-card">
+      <h3>🎯 Today's Snapshot</h3>
+      <ul>
+        <li>Wellness score: <strong>${score}</strong> (${getScoreLabel(score)})</li>
+        <li>Sessions: <strong>${stats.sessionsCount || 0}</strong></li>
+        <li>Breaks taken: <strong>${stats.breaksTaken || 0}</strong></li>
+        <li>Longest session: <strong>${formatDuration(stats.longestSession || 0)}</strong></li>
+      </ul>
+    </div>
+    <div class="insight-full-card">
+      <h3>🛎️ Intervention Summary</h3>
+      <ul>
+        <li>Check-ins shown: <strong>${stats.interventionsShown || 0}</strong></li>
+        <li>Breaks accepted: <strong>${stats.interventionsAccepted || 0}</strong></li>
+        ${acceptRate !== null ? `<li>Acceptance rate: <strong>${acceptRate}%</strong></li>` : ''}
+        <li>Focus timers set: <strong>${stats.focusTimersSet || 0}</strong></li>
+      </ul>
+    </div>
+    <div class="insight-full-card">
+      <h3>💡 Recommendation</h3>
+      <p>${getRecommendation(score, stats)}</p>
+    </div>
+  `;
+}
+
+function getRecommendation(score, stats) {
+  const scrollMin = Math.round((stats.totalScrollTime || 0) / 60000);
+  const breaks = stats.breaksTaken || 0;
+
+  if (score >= 85) return 'Excellent work! Your digital habits are strong. Keep accepting check-in reminders to maintain this score.';
+  if (score >= 70 && breaks === 0) return 'Good score, but try taking at least one mindful break when prompted. It can boost your score further.';
+  if (score < 50 && scrollMin > 60) return `You spent ${scrollMin} minutes scrolling today. Try to keep daily social media time under 45 minutes for a healthier routine.`;
+  if (stats.interventionsDismissed > stats.interventionsAccepted) return 'You\'re dismissing most wellness check-ins. Try accepting just one break tomorrow — even 2 minutes helps!';
+  return 'Stay consistent with your break habits and keep sessions under 20 minutes for best results.';
+}
+
+// ─── Settings ─────────────────────────────────────────────────────────────────
+let pendingSettings = null;
+
+async function renderSettings() {
+  const settings = await getSettings();
+  pendingSettings = { ...settings };
+
+  // Enabled toggle
+  const enabledCb = $('setting-enabled');
+  if (enabledCb) {
+    enabledCb.checked = settings.enabled !== false;
+    enabledCb.addEventListener('change', () => {
+      pendingSettings.enabled = enabledCb.checked;
+    });
+  }
+
+  // Sensitivity
+  const sensSlider = $('setting-sensitivity');
+  const sensVal = $('sensitivity-val');
+  if (sensSlider) {
+    sensSlider.value = Math.round((settings.sensitivity || 0.65) * 100);
+    sensVal.textContent = sensSlider.value + '%';
+    sensSlider.addEventListener('input', () => {
+      sensVal.textContent = sensSlider.value + '%';
+      pendingSettings.sensitivity = sensSlider.value / 100;
+    });
+  }
+
+  // Break duration pills
+  $$('#break-duration-select .pill').forEach((pill) => {
+    pill.classList.remove('active');
+    if (parseInt(pill.dataset.val) === settings.breakDurationMinutes) pill.classList.add('active');
+    pill.addEventListener('click', () => {
+      $$('#break-duration-select .pill').forEach((p) => p.classList.remove('active'));
+      pill.classList.add('active');
+      pendingSettings.breakDurationMinutes = parseInt(pill.dataset.val);
+    });
+  });
+
+  // Notifications
+  const notifCb = $('setting-notifications');
+  if (notifCb) {
+    notifCb.checked = settings.notificationsEnabled !== false;
+    notifCb.addEventListener('change', () => {
+      pendingSettings.notificationsEnabled = notifCb.checked;
+    });
+  }
+
+  // Site toggles grid
+  const sitesGrid = $('settings-sites-grid');
+  if (sitesGrid) {
+    sitesGrid.innerHTML = '';
+    for (const [hostname, meta] of Object.entries(SITE_META)) {
+      const isOn = settings.enabledSites?.[hostname] !== false;
+      const item = document.createElement('div');
+      item.className = `settings-site-item ${isOn ? 'on' : ''}`;
+      item.dataset.site = hostname;
+      item.innerHTML = `
+        <span class="settings-site-emoji">${meta.emoji}</span>
+        <span class="settings-site-name">${meta.name}</span>
+        <span class="settings-site-dot"></span>
+      `;
+      item.addEventListener('click', () => {
+        item.classList.toggle('on');
+        const site = item.dataset.site;
+        if (!pendingSettings.enabledSites) pendingSettings.enabledSites = {};
+        pendingSettings.enabledSites[site] = item.classList.contains('on');
+      });
+      sitesGrid.appendChild(item);
+    }
+  }
+
+  // Save button
+  const saveBtn = $('save-settings-btn');
+  const saveStatus = $('save-status');
+  if (saveBtn) {
+    saveBtn.addEventListener('click', async () => {
+      await saveSettings(pendingSettings);
+      saveStatus.textContent = '✅ Saved!';
+      saveStatus.classList.add('visible');
+      setTimeout(() => saveStatus.classList.remove('visible'), 2500);
+    });
+  }
+}
+
+// ─── Init ─────────────────────────────────────────────────────────────────────
+async function init() {
+  // Date
+  const dateEl = $('overview-date');
+  if (dateEl) {
+    dateEl.textContent = new Date().toLocaleDateString('en-US', {
+      weekday: 'long', month: 'long', day: 'numeric',
+    });
+  }
+
+  initNav();
+
+  // Nav section switching also loads per-section data lazily
+  $$('.nav-item').forEach((item) => {
+    item.addEventListener('click', async () => {
+      const section = item.dataset.section;
+      if (section === 'sites') await renderSites();
+      if (section === 'insights') await renderInsightsFull();
+      if (section === 'settings') await renderSettings();
+    });
+  });
+
+  // Initial render
+  await renderOverview();
+}
+
+init().catch(console.error);

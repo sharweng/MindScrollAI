@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MindScroll AI — Dashboard</title>
+  <meta name="description" content="Your personal digital wellness analytics dashboard. Track doomscrolling patterns, wellness scores, and mindful browsing habits." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="dashboard.css" />
+</head>
+<body>
+  <!-- ── Sidebar ─────────────────────────────────────────────────── -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-brand">
+      <div class="brand-icon">
+        <svg viewBox="0 0 32 32" fill="none" class="brand-svg">
+          <circle cx="16" cy="16" r="14" fill="url(#dashGrad)"/>
+          <path d="M10 14c0-3.3 2.7-6 6-6s6 2.7 6 6c0 1.5-.6 2.9-1.5 3.9L22 20h-3l-1-1.5c-.6.3-1.3.5-2 .5s-1.4-.2-2-.5L13 20h-3l1.5-2.1C10.6 16.9 10 15.5 10 14z" fill="white" opacity="0.9"/>
+          <path d="M14 22h4l-1 3h-2l-1-3z" fill="white" opacity="0.7"/>
+          <defs>
+            <linearGradient id="dashGrad" x1="0" y1="0" x2="32" y2="32">
+              <stop offset="0%" stop-color="#7c3aed"/>
+              <stop offset="100%" stop-color="#06b6d4"/>
+            </linearGradient>
+          </defs>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-name">MindScroll AI</div>
+        <div class="brand-version">Dashboard · v1.0</div>
+      </div>
+    </div>
+
+    <nav class="sidebar-nav">
+      <a class="nav-item active" id="nav-overview" data-section="overview">
+        <span class="nav-icon">📊</span>
+        <span>Overview</span>
+      </a>
+      <a class="nav-item" id="nav-trends" data-section="trends">
+        <span class="nav-icon">📈</span>
+        <span>Trends</span>
+      </a>
+      <a class="nav-item" id="nav-sites" data-section="sites">
+        <span class="nav-icon">🌐</span>
+        <span>Per-Site</span>
+      </a>
+      <a class="nav-item" id="nav-insights" data-section="insights">
+        <span class="nav-icon">💡</span>
+        <span>Insights</span>
+      </a>
+      <a class="nav-item" id="nav-settings" data-section="settings">
+        <span class="nav-icon">⚙️</span>
+        <span>Settings</span>
+      </a>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="privacy-card">
+        <div class="privacy-icon">🔒</div>
+        <div class="privacy-text">
+          <strong>100% Private</strong><br/>
+          All data stored locally
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ── Main Content ────────────────────────────────────────────── -->
+  <main class="main" id="main">
+
+    <!-- ── OVERVIEW SECTION ───────────────────────────────────────── -->
+    <section class="dash-section" id="section-overview">
+      <div class="section-header">
+        <div>
+          <h1 class="section-title">Digital Wellness Overview</h1>
+          <p class="section-subtitle" id="overview-date"></p>
+        </div>
+        <div class="header-actions">
+          <div class="date-badge" id="today-date-badge"></div>
+        </div>
+      </div>
+
+      <!-- KPI Cards -->
+      <div class="kpi-grid" id="kpi-grid">
+        <div class="kpi-card kpi-score">
+          <div class="kpi-ring-wrap">
+            <svg class="kpi-ring" viewBox="0 0 80 80" id="kpi-ring-svg">
+              <defs>
+                <linearGradient id="kpiGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#10b981" id="kpi-g-start"/>
+                  <stop offset="100%" stop-color="#06b6d4" id="kpi-g-end"/>
+                </linearGradient>
+              </defs>
+              <circle class="kpi-ring-bg" cx="40" cy="40" r="33"/>
+              <circle class="kpi-ring-fill" cx="40" cy="40" r="33" id="kpi-ring-fill"/>
+              <text class="kpi-ring-num" x="40" y="37" id="kpi-score-num">--</text>
+              <text class="kpi-ring-sub" x="40" y="50" id="kpi-score-lbl">Score</text>
+            </svg>
+          </div>
+          <div class="kpi-info">
+            <div class="kpi-label">Today's Wellness Score</div>
+            <div class="kpi-trend" id="kpi-trend">—</div>
+          </div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-icon">⏱️</div>
+          <div class="kpi-data">
+            <div class="kpi-value" id="kpi-scroll-time">—</div>
+            <div class="kpi-label">Total Scroll Time</div>
+            <div class="kpi-sub" id="kpi-scroll-sub">today</div>
+          </div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-icon">🧘</div>
+          <div class="kpi-data">
+            <div class="kpi-value" id="kpi-breaks">0</div>
+            <div class="kpi-label">Breaks Taken</div>
+            <div class="kpi-sub" id="kpi-breaks-sub">today</div>
+          </div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-icon">🛎️</div>
+          <div class="kpi-data">
+            <div class="kpi-value" id="kpi-accept-rate">—</div>
+            <div class="kpi-label">Intervention Rate</div>
+            <div class="kpi-sub" id="kpi-accept-sub">accepted / shown</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Wellness score chart (7-day) -->
+      <div class="chart-card" id="chart-wellness">
+        <div class="chart-header">
+          <h2 class="chart-title">7-Day Wellness Trend</h2>
+          <div class="chart-legend">
+            <span class="legend-dot" style="background: linear-gradient(90deg,#10b981,#06b6d4)"></span>
+            Wellness Score
+          </div>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="wellness-chart" height="180"></canvas>
+        </div>
+      </div>
+
+      <!-- Today's session insight -->
+      <div class="insights-row" id="insights-cards">
+        <!-- populated by JS -->
+      </div>
+    </section>
+
+    <!-- ── TRENDS SECTION ─────────────────────────────────────────── -->
+    <section class="dash-section hidden" id="section-trends">
+      <div class="section-header">
+        <h1 class="section-title">Usage Trends</h1>
+        <p class="section-subtitle">Your scroll time and session patterns over time</p>
+      </div>
+
+      <div class="chart-card">
+        <div class="chart-header">
+          <h2 class="chart-title">Daily Scroll Time</h2>
+          <div class="chart-legend">
+            <span class="legend-dot" style="background: #7c3aed"></span>
+            Minutes scrolled
+          </div>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="scroll-time-chart" height="180"></canvas>
+        </div>
+      </div>
+
+      <div class="chart-card">
+        <div class="chart-header">
+          <h2 class="chart-title">Sessions per Day</h2>
+          <div class="chart-legend">
+            <span class="legend-dot" style="background: #06b6d4"></span>
+            Sessions
+          </div>
+        </div>
+        <div class="chart-wrap">
+          <canvas id="sessions-chart" height="180"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── PER-SITE SECTION ───────────────────────────────────────── -->
+    <section class="dash-section hidden" id="section-sites">
+      <div class="section-header">
+        <h1 class="section-title">Per-Site Breakdown</h1>
+        <p class="section-subtitle">Where you spend your scrolling time</p>
+      </div>
+
+      <div class="sites-grid" id="sites-grid">
+        <!-- populated by JS -->
+      </div>
+    </section>
+
+    <!-- ── INSIGHTS SECTION ───────────────────────────────────────── -->
+    <section class="dash-section hidden" id="section-insights">
+      <div class="section-header">
+        <h1 class="section-title">AI Insights</h1>
+        <p class="section-subtitle">Personalized observations about your digital habits</p>
+      </div>
+      <div class="insights-full" id="insights-full">
+        <!-- populated by JS -->
+      </div>
+    </section>
+
+    <!-- ── SETTINGS SECTION ───────────────────────────────────────── -->
+    <section class="dash-section hidden" id="section-settings">
+      <div class="section-header">
+        <h1 class="section-title">Settings</h1>
+        <p class="section-subtitle">Customize your MindScroll AI experience</p>
+      </div>
+
+      <div class="settings-grid">
+        <div class="settings-group">
+          <h3 class="settings-group-title">General</h3>
+
+          <div class="settings-row">
+            <div class="settings-label-wrap">
+              <span class="settings-label">Enable MindScroll AI</span>
+              <span class="settings-desc">Toggle all doomscrolling detection</span>
+            </div>
+            <label class="big-toggle">
+              <input type="checkbox" id="setting-enabled" />
+              <span class="big-toggle-track"></span>
+            </label>
+          </div>
+
+          <div class="settings-row">
+            <div class="settings-label-wrap">
+              <span class="settings-label">Detection Sensitivity</span>
+              <span class="settings-desc">How quickly interventions are triggered</span>
+            </div>
+            <div class="range-wrap">
+              <span class="range-label-lo">Lenient</span>
+              <input type="range" id="setting-sensitivity" min="0" max="100" step="5" class="big-range" />
+              <span class="range-label-hi">Strict</span>
+              <span class="range-value" id="sensitivity-val">65%</span>
+            </div>
+          </div>
+
+          <div class="settings-row">
+            <div class="settings-label-wrap">
+              <span class="settings-label">Break Duration</span>
+              <span class="settings-desc">How long the break timer runs</span>
+            </div>
+            <div class="pill-select" id="break-duration-select">
+              <button class="pill" data-val="3">3 min</button>
+              <button class="pill active" data-val="5">5 min</button>
+              <button class="pill" data-val="10">10 min</button>
+              <button class="pill" data-val="15">15 min</button>
+            </div>
+          </div>
+
+          <div class="settings-row">
+            <div class="settings-label-wrap">
+              <span class="settings-label">Browser Notifications</span>
+              <span class="settings-desc">Get notified when break / focus timer ends</span>
+            </div>
+            <label class="big-toggle">
+              <input type="checkbox" id="setting-notifications" />
+              <span class="big-toggle-track"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <h3 class="settings-group-title">Tracked Sites</h3>
+          <div class="settings-sites-grid" id="settings-sites-grid">
+            <!-- populated by JS -->
+          </div>
+        </div>
+
+        <div class="settings-group settings-group-premium">
+          <div class="premium-badge">✨ Coming Soon</div>
+          <h3 class="settings-group-title">Premium Features</h3>
+          <div class="premium-features">
+            <div class="premium-feature">
+              <span class="pf-icon">🤖</span>
+              <div>
+                <strong>AI Summarization</strong>
+                <p>Connect Gemini API for intelligent session summaries</p>
+              </div>
+            </div>
+            <div class="premium-feature">
+              <span class="pf-icon">🏢</span>
+              <div>
+                <strong>Corporate Dashboard</strong>
+                <p>Team-wide digital wellness analytics for organizations</p>
+              </div>
+            </div>
+            <div class="premium-feature">
+              <span class="pf-icon">📱</span>
+              <div>
+                <strong>Mobile Companion</strong>
+                <p>Sync your wellness data with the MindScroll mobile app</p>
+              </div>
+            </div>
+          </div>
+          <button class="premium-cta">Join Waitlist →</button>
+        </div>
+      </div>
+
+      <div class="settings-save-bar">
+        <button class="save-btn" id="save-settings-btn">Save Settings</button>
+        <span class="save-status" id="save-status"></span>
+      </div>
+    </section>
+
+  </main>
+
+  <script type="module" src="dashboard.js"></script>
+</body>
+</html>

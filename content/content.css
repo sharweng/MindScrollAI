@@ -1,0 +1,483 @@
+/**
+ * MindScroll AI — Intervention Overlay Styles
+ * Injected into social media pages via manifest content_scripts.
+ * Uses shadow-safe class names (ms- prefix) to avoid conflicts.
+ */
+
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+
+/* ── Overlay backdrop ─────────────────────────────────────────────────────── */
+#mindscroll-intervention {
+  position: fixed;
+  bottom: -100%;
+  right: 20px;
+  z-index: 2147483647;
+  width: 380px;
+  max-width: calc(100vw - 40px);
+  font-family: 'Inter', -apple-system, sans-serif;
+  transition: bottom 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+  pointer-events: none;
+}
+
+#mindscroll-intervention.ms-visible {
+  bottom: 20px;
+  pointer-events: all;
+}
+
+/* ── Card ─────────────────────────────────────────────────────────────────── */
+.ms-card {
+  background: linear-gradient(135deg, rgba(10, 10, 30, 0.97) 0%, rgba(20, 10, 40, 0.97) 100%);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(124, 58, 237, 0.3);
+  border-radius: 20px;
+  box-shadow:
+    0 25px 50px rgba(0, 0, 0, 0.6),
+    0 0 0 1px rgba(124, 58, 237, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  overflow: hidden;
+  animation: ms-glow 3s ease-in-out infinite alternate;
+}
+
+@keyframes ms-glow {
+  from { box-shadow: 0 25px 50px rgba(0,0,0,0.6), 0 0 20px rgba(124,58,237,0.1); }
+  to   { box-shadow: 0 25px 50px rgba(0,0,0,0.6), 0 0 30px rgba(6,182,212,0.15); }
+}
+
+/* ── Header ───────────────────────────────────────────────────────────────── */
+.ms-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 16px 12px;
+  border-bottom: 1px solid rgba(124, 58, 237, 0.15);
+  background: linear-gradient(90deg, rgba(124,58,237,0.08) 0%, transparent 100%);
+}
+
+.ms-logo {
+  flex-shrink: 0;
+}
+
+.ms-brain-icon {
+  width: 36px;
+  height: 36px;
+  filter: drop-shadow(0 0 8px rgba(124, 58, 237, 0.6));
+}
+
+.ms-title-group {
+  flex: 1;
+}
+
+.ms-title {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 15px;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.2;
+  background: linear-gradient(90deg, #a78bfa, #22d3ee);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.ms-subtitle {
+  font-size: 11px;
+  color: rgba(255,255,255,0.45);
+  font-weight: 400;
+  margin-top: 1px;
+}
+
+.ms-close {
+  background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 8px;
+  color: rgba(255,255,255,0.5);
+  cursor: pointer;
+  font-size: 13px;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s ease;
+  flex-shrink: 0;
+  padding: 0;
+}
+
+.ms-close:hover {
+  background: rgba(239, 68, 68, 0.15);
+  border-color: rgba(239, 68, 68, 0.3);
+  color: #ef4444;
+}
+
+/* ── Body ─────────────────────────────────────────────────────────────────── */
+.ms-body {
+  padding: 16px;
+}
+
+/* ── Stats Row ────────────────────────────────────────────────────────────── */
+.ms-stats-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  background: rgba(255,255,255,0.03);
+  border: 1px solid rgba(255,255,255,0.06);
+  border-radius: 12px;
+  padding: 10px 14px;
+}
+
+.ms-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 1;
+  gap: 2px;
+}
+
+.ms-stat-value {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  color: #e2e8f0;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 90px;
+}
+
+.ms-stat-label {
+  font-size: 9px;
+  color: rgba(255,255,255,0.35);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  text-align: center;
+}
+
+.ms-stat-divider {
+  width: 1px;
+  height: 28px;
+  background: rgba(255,255,255,0.08);
+  flex-shrink: 0;
+}
+
+.ms-score-value {
+  font-weight: 700;
+}
+
+/* ── Message ──────────────────────────────────────────────────────────────── */
+.ms-message {
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  background: linear-gradient(135deg, rgba(124,58,237,0.08) 0%, rgba(6,182,212,0.05) 100%);
+  border: 1px solid rgba(124,58,237,0.15);
+  border-radius: 10px;
+}
+
+.ms-message-text {
+  font-size: 13px;
+  color: rgba(255,255,255,0.8);
+  line-height: 1.55;
+  margin: 0;
+}
+
+.ms-message-text strong {
+  color: #a78bfa;
+  font-weight: 600;
+}
+
+/* ── Action Buttons ───────────────────────────────────────────────────────── */
+.ms-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ms-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 14px;
+  border: 1px solid;
+  border-radius: 12px;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.2s ease;
+  font-family: 'Inter', sans-serif;
+}
+
+.ms-btn:hover {
+  transform: translateY(-1px);
+}
+
+.ms-btn:active {
+  transform: translateY(0);
+}
+
+.ms-btn-icon {
+  font-size: 18px;
+  flex-shrink: 0;
+  width: 24px;
+  text-align: center;
+}
+
+.ms-btn-content {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ms-btn-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ms-btn-desc {
+  font-size: 10px;
+  opacity: 0.6;
+}
+
+.ms-btn-primary {
+  background: linear-gradient(135deg, rgba(124,58,237,0.2) 0%, rgba(6,182,212,0.1) 100%);
+  border-color: rgba(124,58,237,0.4);
+  color: #a78bfa;
+}
+.ms-btn-primary:hover {
+  background: linear-gradient(135deg, rgba(124,58,237,0.35) 0%, rgba(6,182,212,0.2) 100%);
+  border-color: rgba(124,58,237,0.7);
+  box-shadow: 0 4px 15px rgba(124,58,237,0.25);
+}
+
+.ms-btn-secondary {
+  background: rgba(6,182,212,0.08);
+  border-color: rgba(6,182,212,0.25);
+  color: #67e8f9;
+}
+.ms-btn-secondary:hover {
+  background: rgba(6,182,212,0.15);
+  border-color: rgba(6,182,212,0.5);
+  box-shadow: 0 4px 15px rgba(6,182,212,0.2);
+}
+
+.ms-btn-tertiary {
+  background: rgba(245,158,11,0.08);
+  border-color: rgba(245,158,11,0.25);
+  color: #fcd34d;
+}
+.ms-btn-tertiary:hover {
+  background: rgba(245,158,11,0.15);
+  border-color: rgba(245,158,11,0.5);
+  box-shadow: 0 4px 15px rgba(245,158,11,0.2);
+}
+
+/* ── Summary Panel ────────────────────────────────────────────────────────── */
+.ms-summary-panel {
+  padding: 16px;
+  animation: ms-fade-in 0.25s ease;
+}
+
+.ms-summary-header {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  color: #67e8f9;
+  margin-bottom: 12px;
+}
+
+.ms-summary-content {
+  font-size: 12.5px;
+  color: rgba(255,255,255,0.75);
+  line-height: 1.7;
+  max-height: 160px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.ms-summary-content::-webkit-scrollbar {
+  width: 4px;
+}
+.ms-summary-content::-webkit-scrollbar-track { background: transparent; }
+.ms-summary-content::-webkit-scrollbar-thumb { background: rgba(124,58,237,0.4); border-radius: 2px; }
+
+.ms-summary-close {
+  margin-top: 12px;
+  background: transparent;
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 8px;
+  color: rgba(255,255,255,0.5);
+  font-size: 12px;
+  padding: 6px 12px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  font-family: 'Inter', sans-serif;
+}
+.ms-summary-close:hover { color: white; border-color: rgba(255,255,255,0.25); }
+
+/* ── Break Panel ──────────────────────────────────────────────────────────── */
+.ms-break-panel {
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  padding: 24px 16px;
+  animation: ms-fade-in 0.3s ease;
+  text-align: center;
+}
+
+.ms-break-icon {
+  font-size: 40px;
+  animation: ms-breathe 4s ease-in-out infinite;
+}
+
+@keyframes ms-breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.15); }
+}
+
+.ms-break-title {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 16px;
+  font-weight: 600;
+  color: #a78bfa;
+  margin: 8px 0 4px;
+}
+
+.ms-break-countdown {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 36px;
+  font-weight: 700;
+  color: #22d3ee;
+  letter-spacing: 2px;
+  margin: 8px 0;
+  text-shadow: 0 0 20px rgba(6,182,212,0.5);
+}
+
+.ms-break-msg {
+  font-size: 12px;
+  color: rgba(255,255,255,0.45);
+  margin-bottom: 16px;
+}
+
+.ms-break-end {
+  background: transparent;
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 8px;
+  color: rgba(255,255,255,0.4);
+  font-size: 12px;
+  padding: 6px 14px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  font-family: 'Inter', sans-serif;
+}
+.ms-break-end:hover { color: white; border-color: rgba(255,255,255,0.25); }
+
+/* ── Focus Panel ──────────────────────────────────────────────────────────── */
+.ms-focus-panel {
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  padding: 20px 16px;
+  animation: ms-fade-in 0.25s ease;
+  text-align: center;
+}
+
+.ms-focus-title {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  color: #fcd34d;
+  margin-bottom: 16px;
+}
+
+.ms-focus-options {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.ms-focus-opt {
+  padding: 10px 18px;
+  background: rgba(245,158,11,0.1);
+  border: 1px solid rgba(245,158,11,0.3);
+  border-radius: 10px;
+  color: #fcd34d;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  font-family: 'Space Grotesk', sans-serif;
+}
+.ms-focus-opt:hover {
+  background: rgba(245,158,11,0.25);
+  border-color: rgba(245,158,11,0.6);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(245,158,11,0.2);
+}
+
+.ms-focus-msg {
+  font-size: 11px;
+  color: rgba(255,255,255,0.4);
+  margin-bottom: 12px;
+}
+
+.ms-focus-confirmed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.ms-focus-check { font-size: 36px; }
+.ms-focus-set-msg {
+  font-size: 13px;
+  color: rgba(255,255,255,0.7);
+  line-height: 1.6;
+}
+.ms-focus-set-msg strong { color: #fcd34d; }
+
+.ms-focus-back {
+  background: transparent;
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 8px;
+  color: rgba(255,255,255,0.4);
+  font-size: 12px;
+  padding: 6px 14px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  font-family: 'Inter', sans-serif;
+}
+.ms-focus-back:hover { color: white; border-color: rgba(255,255,255,0.25); }
+
+/* ── Footer ───────────────────────────────────────────────────────────────── */
+.ms-footer {
+  padding: 10px 16px;
+  border-top: 1px solid rgba(255,255,255,0.04);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+}
+
+.ms-footer-text {
+  font-size: 10.5px;
+  color: rgba(255,255,255,0.25);
+}
+
+.ms-footer-link {
+  font-size: 10.5px;
+  color: rgba(124,58,237,0.7);
+  text-decoration: none;
+  cursor: pointer;
+  transition: color 0.2s;
+}
+.ms-footer-link:hover { color: #a78bfa; }
+
+/* ── Animations ───────────────────────────────────────────────────────────── */
+@keyframes ms-fade-in {
+  from { opacity: 0; transform: translateY(5px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ── Scrollbar on summary ─────────────────────────────────────────────────── */
+.ms-summary-content strong { color: #a78bfa; }
+.ms-summary-content em { color: #67e8f9; font-style: normal; }
