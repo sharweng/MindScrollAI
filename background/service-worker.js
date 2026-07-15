@@ -37,7 +37,27 @@ function createSession(tabId, hostname) {
     capturedTexts: [],
     interventionShown: false,
     intent: 'unknown',
+    tabSwitchCount: 0,   // how many times the user hid/restored the tab
+    isReelsMode: false,  // whether the session was on a Reels/Shorts path
+    // ── Accurate elapsed-time tracking (survives tab-switch pauses) ──
+    isPaused: false,      // true when the tab is in the background
+    lastElapsedMs: 0,     // authoritative elapsed ms as reported by content script
+    lastSeenAt: Date.now(), // wall-clock time when lastElapsedMs was recorded
   };
+}
+
+/**
+ * Compute the accurate session duration, accounting for pauses.
+ * When paused: return the last known elapsed from the content script.
+ * When active: add wall-clock delta since last update.
+ */
+function getSessionDuration(session) {
+  if (session.isPaused) {
+    return session.lastElapsedMs;
+  }
+  const wallDelta = Date.now() - session.lastSeenAt;
+  // Cap wall-clock catch-up at 60s to avoid huge jumps after SW sleep
+  return session.lastElapsedMs + Math.min(wallDelta, 60000);
 }
 
 // ─── Message Handler ──────────────────────────────────────────────────────────
@@ -62,11 +82,12 @@ async function handleMessage(message, sender) {
       const siteEnabled = settings.enabledSites[hostname] ?? false;
       if (!settings.enabled || !siteEnabled) return { ok: false, reason: 'disabled' };
 
-      activeSessions.set(tabId, createSession(tabId, hostname));
+      const session = createSession(tabId, hostname);
+      activeSessions.set(tabId, session);
       await updateDailyStats((stats) => {
         stats.sessionsCount = (stats.sessionsCount || 0) + 1;
         if (!stats.siteStats[hostname]) {
-          stats.siteStats[hostname] = { time: 0, scrollDistance: 0, sessions: 0, longestSession: 0 };
+          stats.siteStats[hostname] = { time: 0, scrollDistance: 0, sessions: 0, longestSession: 0, tabSwitches: 0 };
         }
         stats.siteStats[hostname].sessions++;
         return stats;
@@ -74,17 +95,38 @@ async function handleMessage(message, sender) {
       return { ok: true };
     }
 
+    case 'SESSION_TAB_SWITCH': {
+      // Content script notifies us when the user hides the tab.
+      // We mark the session as paused and freeze the elapsed counter.
+      const { tabSwitchCount: switchCount, elapsedMs: switchElapsed, hostname: switchHost } = payload;
+      let switchSession = activeSessions.get(tabId);
+      if (!switchSession && switchHost) {
+        switchSession = createSession(tabId, switchHost);
+        activeSessions.set(tabId, switchSession);
+      }
+      if (switchSession) {
+        switchSession.tabSwitchCount = switchCount ?? (switchSession.tabSwitchCount + 1);
+        switchSession.lastElapsedMs = switchElapsed ?? switchSession.lastElapsedMs;
+        switchSession.lastSeenAt = Date.now();
+        switchSession.isPaused = true;   // ← freeze the clock
+        switchSession.lastActivity = Date.now();
+        console.log(`[MindScroll SW] Tab paused (switch #${switchSession.tabSwitchCount}) for tab ${tabId}, elapsed ${switchElapsed}ms`);
+      }
+      return { ok: true };
+    }
+
     case 'SESSION_UPDATE': {
-      const { scrollDistance, scrollVelocityAvg, doomScore, capturedTexts, intent, hostname: payloadHost, elapsedMs } = payload;
+      const {
+        scrollDistance, scrollVelocityAvg, doomScore, capturedTexts,
+        intent, hostname: payloadHost, elapsedMs,
+        tabSwitchCount: updateSwitchCount, isReelsMode,
+      } = payload;
       let session = activeSessions.get(tabId);
 
       if (!session) {
         // ── Service worker was restarted and lost in-memory state ──────────────
-        // Rebuild session from the content script's payload so we don't lose tracking
         if (!payloadHost) return { ok: false, reason: 'no-session' };
         session = createSession(tabId, payloadHost);
-        // Restore the real start time using elapsed time reported by content script
-        session.startTime = Date.now() - (elapsedMs || 0);
         activeSessions.set(tabId, session);
         console.log('[MindScroll SW] Session rebuilt for tab', tabId, payloadHost);
       }
@@ -95,6 +137,15 @@ async function handleMessage(message, sender) {
       session.capturedTexts = capturedTexts || [];
       session.lastActivity = Date.now();
       session.intent = intent || 'unknown';
+      if (updateSwitchCount !== undefined) session.tabSwitchCount = updateSwitchCount;
+      if (isReelsMode !== undefined) session.isReelsMode = isReelsMode;
+
+      // ── Update elapsed-time tracking and un-pause ──────────────────────────
+      if (elapsedMs !== undefined) {
+        session.lastElapsedMs = elapsedMs;
+      }
+      session.lastSeenAt = Date.now();
+      session.isPaused = false;   // tab is visible and sending updates
 
       const settings = await getSettings();
       const thresholds = await getAdaptiveThresholds();
@@ -105,7 +156,7 @@ async function handleMessage(message, sender) {
       return {
         ok: true,
         shouldIntervene,
-        sessionDuration: Date.now() - session.startTime,
+        sessionDuration: getSessionDuration(session),
         intent: session.intent,
       };
     }
@@ -114,16 +165,18 @@ async function handleMessage(message, sender) {
       const session = activeSessions.get(tabId);
       if (!session) return { ok: false };
 
-      const duration = Date.now() - session.startTime;
+      // Use content-script's reported elapsed for accuracy (not wall clock)
+      const duration = session.lastElapsedMs || (Date.now() - session.startTime);
       const hostname = session.hostname;
 
       await updateDailyStats((stats) => {
         stats.totalScrollTime = (stats.totalScrollTime || 0) + duration;
         stats.totalScrollDistance = (stats.totalScrollDistance || 0) + session.scrollDistance;
         stats.longestSession = Math.max(stats.longestSession || 0, duration);
+        stats.totalTabSwitches = (stats.totalTabSwitches || 0) + (session.tabSwitchCount || 0);
 
         if (!stats.siteStats[hostname]) {
-          stats.siteStats[hostname] = { time: 0, scrollDistance: 0, sessions: 0, longestSession: 0 };
+          stats.siteStats[hostname] = { time: 0, scrollDistance: 0, sessions: 0, longestSession: 0, tabSwitches: 0 };
         }
         stats.siteStats[hostname].time += duration;
         stats.siteStats[hostname].scrollDistance += session.scrollDistance;
@@ -131,12 +184,14 @@ async function handleMessage(message, sender) {
           stats.siteStats[hostname].longestSession || 0,
           duration
         );
+        stats.siteStats[hostname].tabSwitches =
+          (stats.siteStats[hostname].tabSwitches || 0) + (session.tabSwitchCount || 0);
         return stats;
       });
 
       activeSessions.delete(tabId);
       await refreshWellnessScore();
-      return { ok: true, duration };
+      return { ok: true, duration, tabSwitchCount: session.tabSwitchCount };
     }
 
     case 'INTERVENTION_SHOWN': {
@@ -153,7 +208,7 @@ async function handleMessage(message, sender) {
         hostname: session?.hostname || payload.hostname,
         doomScore: session?.doomScore || 0,
         intent: session?.intent || 'unknown',
-        sessionDuration: session ? Date.now() - session.startTime : 0,
+        sessionDuration: session ? getSessionDuration(session) : 0,
       });
       return { ok: true };
     }
@@ -220,34 +275,38 @@ async function handleMessage(message, sender) {
     }
 
     case 'GET_ACTIVE_SESSION': {
-      const session = activeSessions.get(tabId);
-      if (!session) {
-        // Try to find any active session
-        for (const [, s] of activeSessions) {
-          return {
-            ok: true,
-            session: {
-              ...s,
-              duration: Date.now() - s.startTime,
-            },
-          };
-        }
-        return { ok: true, session: null };
-      }
+      // Popup passes the active tab's ID in the payload so we return the right session.
+      const requestedTabId = payload?.tabId ?? tabId;
+      const session = activeSessions.get(requestedTabId);
+      if (!session) return { ok: true, session: null };
       return {
         ok: true,
         session: {
           ...session,
-          duration: Date.now() - session.startTime,
+          duration: getSessionDuration(session),
+          isPaused: session.isPaused,
         },
       };
     }
 
     case 'GET_ALL_SESSIONS': {
+      // Popup passes the active tab's ID in the payload so we can return the
+      // current tab's session first (and flag others as background).
+      const focusedTabId = payload?.tabId;
       const sessions = [];
-      for (const [, s] of activeSessions) {
-        sessions.push({ ...s, duration: Date.now() - s.startTime });
+      for (const [id, s] of activeSessions) {
+        sessions.push({
+          ...s,
+          duration: getSessionDuration(s),
+          isCurrentTab: id === focusedTabId,
+        });
       }
+      // Sort: current tab first, then by most recently active
+      sessions.sort((a, b) => {
+        if (a.isCurrentTab) return -1;
+        if (b.isCurrentTab) return 1;
+        return b.lastActivity - a.lastActivity;
+      });
       return { ok: true, sessions };
     }
 
@@ -275,7 +334,7 @@ async function handleMessage(message, sender) {
         site: session.hostname,
         capturedTexts: session.capturedTexts || [],
         scrollDistance: session.scrollDistance,
-        duration: Date.now() - session.startTime,
+        duration: getSessionDuration(session),
       });
       return { ok: true, summary };
     }
@@ -313,6 +372,27 @@ async function refreshWellnessScore() {
   chrome.action.setBadgeBackgroundColor({ color });
   return score;
 }
+
+// ─── Tab activation: pause sessions for tabs that lose focus ─────────────────
+// This is the authoritative source of "which tab is active".
+// The content script's visibilitychange is a backup signal.
+
+chrome.tabs.onActivated.addListener(({ tabId: activeTabId }) => {
+  for (const [id, session] of activeSessions) {
+    if (id !== activeTabId) {
+      // This tab just lost focus — pause its timer if not already paused
+      if (!session.isPaused) {
+        session.isPaused = true;
+        // lastElapsedMs stays as-is; it will be refreshed on next SESSION_UPDATE
+        session.lastSeenAt = Date.now();
+        console.log(`[MindScroll SW] Session paused (tab deactivated) for tab ${id}`);
+      }
+    }
+    // Note: we do NOT unpause the newly active tab here — we wait for the
+    // content script to send SESSION_UPDATE (which sets isPaused = false).
+    // This avoids falsely unpausing excluded-path tabs.
+  }
+});
 
 // ─── Alarms ──────────────────────────────────────────────────────────────────
 
@@ -364,7 +444,6 @@ chrome.runtime.onInstalled.addListener(async (details) => {
   }
 
   // ── On install AND update: inject into already-open matching tabs ──────────
-  // Without this, users need to manually refresh every tracked tab.
   const matchPatterns = [
     'tiktok.com', 'instagram.com', 'facebook.com',
     'x.com', 'youtube.com', 'reddit.com', 'pinterest.com',
@@ -377,12 +456,10 @@ chrome.runtime.onInstalled.addListener(async (details) => {
       if (!matchPatterns.some((p) => tab.url.includes(p))) continue;
 
       try {
-        // Clear stale guard so re-injection works
         await chrome.scripting.executeScript({
           target: { tabId: tab.id },
           func: () => { window.__mindscrollActive = false; },
         });
-        // Inject content script + CSS
         await chrome.scripting.executeScript({
           target: { tabId: tab.id },
           files: ['content/content.js'],
@@ -413,7 +490,7 @@ chrome.runtime.onStartup.addListener(async () => {
 chrome.tabs.onRemoved.addListener((tabId) => {
   if (activeSessions.has(tabId)) {
     const session = activeSessions.get(tabId);
-    const duration = Date.now() - session.startTime;
+    const duration = session.lastElapsedMs || (Date.now() - session.startTime);
     updateDailyStats((stats) => {
       stats.totalScrollTime = (stats.totalScrollTime || 0) + duration;
       stats.longestSession = Math.max(stats.longestSession || 0, duration);

@@ -5,9 +5,19 @@
 
 import { getScoreColor, getScoreLabel, formatDuration, generateInsights } from '../utils/analytics.js';
 
-// ─── Local session clock (updates every 1s, no SW needed) ────────────────────
-let localSessionStartTime = null; // set when we first detect an active session
+// ─── Local session clock ──────────────────────────────────────────────────────
+let localSessionBaseMs  = 0;    // the duration snapshot we last got from SW
+let localSessionAnchor  = null; // wall-clock time when baseMs was captured (null = paused)
 let durationTickerInterval = null;
+
+// ─── Get currently focused tab ID ───────────────────────────────────────────
+async function getActiveTabId() {
+  return new Promise((resolve) => {
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      resolve(tabs?.[0]?.id ?? null);
+    });
+  });
+}
 
 // ─── Messaging helper ─────────────────────────────────────────────────────────
 function sendMsg(type, payload = {}) {
@@ -110,7 +120,9 @@ function renderSession(session) {
     els.sessionCard.classList.remove('has-session');
     els.noSession.style.display = 'flex';
     els.sessionData.style.display = 'none';
-    localSessionStartTime = null;
+    // Clear local ticker
+    localSessionBaseMs = 0;
+    localSessionAnchor = null;
     return;
   }
 
@@ -119,10 +131,11 @@ function renderSession(session) {
   els.noSession.style.display = 'none';
   els.sessionData.style.display = 'block';
 
-  // Anchor local clock to session's reported start time (once only)
-  if (!localSessionStartTime) {
-    localSessionStartTime = Date.now() - (session.duration || 0);
-  }
+  // ── Anchor the local ticker to what the SW reported ─────────────────────
+  // session.duration is already paused-aware (from getSessionDuration() in SW).
+  // If the session is paused (background tab), freeze the clock.
+  localSessionBaseMs = session.duration || 0;
+  localSessionAnchor = session.isPaused ? null : Date.now();
 
   const intentLabels = {
     research:      '🔍 Research',
@@ -135,10 +148,8 @@ function renderSession(session) {
   const doomColor = doomPct > 70 ? '#ef4444' : doomPct > 40 ? '#f59e0b' : '#10b981';
 
   els.statSiteVal.textContent = session.hostname || '—';
-  // Duration is updated by the 1-second ticker below — just set once on first render
-  if (!durationTickerInterval) {
-    els.statDurVal.textContent = formatDuration(session.duration || 0);
-  }
+  // Duration updated by 1s ticker below
+  els.statDurVal.textContent = formatDuration(localSessionBaseMs);
   els.statIntentVal.textContent = intentLabels[session.intent] || '📱 Scrolling';
   els.statDoomVal.textContent = `${doomPct}%`;
   els.statDoomVal.style.color = doomColor;
@@ -243,11 +254,14 @@ els.openDashboardBtn.addEventListener('click', () => {
 async function init() {
   injectSVGDefs();
 
+  // Get the currently focused tab ID so SW returns the right session
+  const activeTabId = await getActiveTabId();
+
   // Load all data in parallel
   const [wellnessRes, statsRes, sessionRes, settingsRes] = await Promise.all([
     sendMsg('GET_WELLNESS_SCORE'),
     sendMsg('GET_DAILY_STATS'),
-    sendMsg('GET_ALL_SESSIONS'),
+    sendMsg('GET_ALL_SESSIONS', { tabId: activeTabId }),
     sendMsg('GET_SETTINGS'),
   ]);
 
@@ -262,25 +276,39 @@ async function init() {
   // Render today stats
   renderTodayStats(stats);
 
-  // Render active session (initial)
+  // Render active session — prefer the current tab's session (first after sort in SW)
   const sessions = sessionRes?.sessions || [];
-  renderSession(sessions.length > 0 ? sessions[0] : null);
+  // Only show a session if the current tab has one (isCurrentTab) OR if there's
+  // exactly one active session that isn't paused (so single tracked tab always shows).
+  const currentTabSession = sessions.find((s) => s.isCurrentTab && !s.isPaused);
+  const fallbackSession   = sessions.find((s) => !s.isPaused);
+  renderSession(currentTabSession || fallbackSession || null);
 
-  // ── 1-second ticker: updates duration display without hitting SW ──────────
+  // ── 1-second ticker: updates duration without hitting SW ──────────────────
+  // Only counts up while the session is active (not paused / background).
   durationTickerInterval = setInterval(() => {
-    if (localSessionStartTime && els.statDurVal && els.sessionData.style.display !== 'none') {
-      els.statDurVal.textContent = formatDuration(Date.now() - localSessionStartTime);
+    if (els.statDurVal && els.sessionData.style.display !== 'none') {
+      if (localSessionAnchor !== null) {
+        // Session is active — tick upward
+        const elapsed = localSessionBaseMs + (Date.now() - localSessionAnchor);
+        els.statDurVal.textContent = formatDuration(elapsed);
+      }
+      // If localSessionAnchor is null the session is paused — keep showing last value
     }
   }, 1000);
 
-  // ── Every 10s: fetch fresh session metadata (doom score, intent, etc.) ────
+  // ── Every 10s: fetch fresh session metadata (doom score, intent, duration) ─
   setInterval(async () => {
-    const res = await sendMsg('GET_ALL_SESSIONS');
+    const tabId = await getActiveTabId();
+    const res = await sendMsg('GET_ALL_SESSIONS', { tabId });
     const freshSessions = res?.sessions || [];
-    if (freshSessions.length > 0) {
-      const s = freshSessions[0];
-      // Update doom score and intent (not duration — the 1s ticker handles that)
-      const doomPct = Math.round((s.doomScore || 0) * 100);
+
+    const fresh = freshSessions.find((s) => s.isCurrentTab && !s.isPaused)
+               || freshSessions.find((s) => !s.isPaused)
+               || null;
+
+    if (fresh) {
+      const doomPct = Math.round((fresh.doomScore || 0) * 100);
       const intentLabels = {
         research: '🔍 Research', entertainment: '🎭 Entertain.',
         habitual: '🌀 Habitual', unknown: '📱 Scrolling',
@@ -289,15 +317,16 @@ async function init() {
         els.statDoomVal.textContent = `${doomPct}%`;
         els.statDoomVal.style.color = doomPct > 70 ? '#ef4444' : doomPct > 40 ? '#f59e0b' : '#10b981';
       }
-      if (els.statIntentVal) els.statIntentVal.textContent = intentLabels[s.intent] || '📱 Scrolling';
-      // Only anchor clock if not yet set
-      if (!localSessionStartTime) {
-        localSessionStartTime = Date.now() - (s.duration || 0);
-      }
+      if (els.statIntentVal) els.statIntentVal.textContent = intentLabels[fresh.intent] || '📱 Scrolling';
+
+      // Re-anchor the clock to SW's fresh value (handles SW restart, pauses, etc.)
+      localSessionBaseMs = fresh.duration || 0;
+      localSessionAnchor = fresh.isPaused ? null : Date.now();
     } else {
-      // No active session anymore
+      // No active/visible session
       renderSession(null);
-      localSessionStartTime = null;
+      localSessionBaseMs = 0;
+      localSessionAnchor = null;
     }
   }, 10000);
 

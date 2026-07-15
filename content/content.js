@@ -8,8 +8,6 @@
   'use strict';
 
   // ─── Guard: prevent double-injection, but allow re-injection after extension reload ──
-  // We store the runtime ID so if the extension reloads (same tab, same ID),
-  // the old dead script's flag won't block a fresh injection.
   try {
     const currentRuntimeId = chrome.runtime.id;
     if (window.__mindscrollRuntimeId === currentRuntimeId && window.__mindscrollActive) return;
@@ -39,25 +37,93 @@
 
   const siteInfo = SITE_INFO[hostname] || { name: hostname, icon: 'fa-solid fa-globe', color: '#7c3aed' };
 
+  // ─── Path Detection Helpers ───────────────────────────────────────────────
+
+  /**
+   * Returns true if current path is a messaging/DM path that should NOT be tracked.
+   * instagram.com/direct/*, facebook.com/messages/*
+   */
+  function isExcludedPath() {
+    const path = location.pathname.toLowerCase();
+    if (hostname === 'instagram.com' && path.startsWith('/direct')) return true;
+    if (hostname === 'facebook.com' && (
+      path.startsWith('/messages') ||
+      path.startsWith('/marketplace') // not a feed
+    )) return true;
+    return false;
+  }
+
+  /**
+   * Returns true if current path is a short-form video feed (Reels / Shorts).
+   * These are treated as "active scrolling" even if the window doesn't scroll.
+   */
+  function isReelsOrShortsPath() {
+    const path = location.pathname.toLowerCase();
+    if (hostname === 'instagram.com' && path.startsWith('/reels')) return true;
+    if (hostname === 'facebook.com' && path.startsWith('/reels')) return true;
+    if (hostname === 'youtube.com' && path.startsWith('/shorts')) return true;
+    return false;
+  }
+
   // ─── State ────────────────────────────────────────────────────────────────
   const state = {
-    startTime: Date.now(),
+    // ── Timer: accumulated across hide/show cycles ──
+    accumulatedMs: 0,       // total elapsed ms from all past visible periods
+    periodStart: null,      // wall-clock start of the CURRENT visible period (null when hidden)
+    tabSwitchCount: 0,      // how many times the user hid + restored this tab (evasion metric)
+
+    // ── Scroll tracking ──
     lastScrollTime: Date.now(),
     lastScrollY: window.scrollY,
     scrollDistance: 0,
-    scrollEvents: [],          // [{time, delta, velocity}]
-    capturedTexts: [],         // visible text snapshots for summary
-    textHashes: new Set(),     // for repetition detection
+    scrollEvents: [],        // [{time, delta, velocity}]
+
+    // ── Content analysis ──
+    capturedTexts: [],
+    textHashes: new Set(),
     repetitionCount: 0,
+
+    // ── Scoring ──
     doomScore: 0,
     intent: 'unknown',
+    intentBreakdown: null,   // structured signal scores for the explainer UI
+
+    // ── Session lifecycle ──
     sessionActive: false,
     interventionShown: false,
     dismissedAt: null,
     updateInterval: null,
     textCaptureInterval: null,
     settings: null,
+
+    // ── Path-aware mode ──
+    isReelsMode: false,      // true when on reels/shorts path
+    reelsVideoCount: 0,      // count of videos observed (used as scroll proxy)
+
+    // ── SPA cleanup ──
+    reelsObserver: null,     // IntersectionObserver for reels video elements
   };
+
+  // ─── Elapsed Time Helpers ─────────────────────────────────────────────────
+
+  /** Total session time = past accumulated periods + current visible period */
+  function getTotalElapsed() {
+    const currentPeriod = state.periodStart ? (Date.now() - state.periodStart) : 0;
+    return state.accumulatedMs + currentPeriod;
+  }
+
+  /** Called when tab becomes hidden: freeze the clock */
+  function pauseTimer() {
+    if (state.periodStart !== null) {
+      state.accumulatedMs += Date.now() - state.periodStart;
+      state.periodStart = null;
+    }
+  }
+
+  /** Called when tab becomes visible: resume the clock */
+  function resumeTimer() {
+    state.periodStart = Date.now();
+  }
 
   // ─── Messaging Helpers ─────────────────────────────────────────────────────
   function sendMsg(type, payload = {}) {
@@ -95,6 +161,65 @@
     state.lastScrollTime = now;
   }
 
+  // ─── Signal 1b: Reels / Shorts Video Transition Detector ─────────────────
+  // Since reels don't scroll the window, we use IntersectionObserver to detect
+  // when new videos enter view. Each video transition ≈ 800px equivalent scroll.
+  function setupReelsObserver() {
+    if (state.reelsObserver) {
+      state.reelsObserver.disconnect();
+      state.reelsObserver = null;
+    }
+
+    const videoSelectors = [
+      // YouTube Shorts
+      'ytd-reel-video-renderer video',
+      'ytd-shorts video',
+      // Instagram Reels
+      'video[playsinline]',
+      // Facebook Reels
+      'div[data-pagelet*="Reel"] video',
+      'video',
+    ];
+
+    const observedVideos = new WeakSet();
+
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting && !observedVideos.has(entry.target)) {
+          observedVideos.add(entry.target);
+          state.reelsVideoCount++;
+          // Treat each new reel/short video as ~800px of equivalent scroll
+          const scrollEquiv = 800;
+          const now = Date.now();
+          state.scrollEvents.push({ time: now, delta: scrollEquiv, velocity: 1.2 });
+          state.scrollDistance += scrollEquiv;
+          if (state.scrollEvents.length > 30) state.scrollEvents.shift();
+        }
+      }
+    }, { threshold: 0.6 }); // 60% visible = "watched"
+
+    state.reelsObserver = observer;
+
+    // Observe all current video elements
+    function observeVideos() {
+      const selector = hostname === 'youtube.com'
+        ? 'ytd-reel-video-renderer video, ytd-shorts video, video'
+        : 'video';
+      document.querySelectorAll(selector).forEach((el) => observer.observe(el));
+    }
+
+    observeVideos();
+
+    // Re-observe as new videos load (SPA lazy loads them)
+    const mutObs = new MutationObserver(() => observeVideos());
+    mutObs.observe(document.body, { childList: true, subtree: true });
+
+    return () => {
+      observer.disconnect();
+      mutObs.disconnect();
+    };
+  }
+
   // ─── Signal 2: Content Repetition Detector ────────────────────────────────
   function captureVisibleText() {
     try {
@@ -117,12 +242,10 @@
       }
 
       if (texts.length === 0) {
-        // Fallback: capture all visible text
         const bodyText = document.body.innerText?.slice(0, 2000) || '';
         if (bodyText.length > 50) texts.push(bodyText.slice(0, 200));
       }
 
-      // Check for repetition using simple hashing
       let newRepetitions = 0;
       for (const text of texts) {
         const hash = simpleHash(text.slice(0, 100));
@@ -153,7 +276,6 @@
 
   // ─── Signal 3: Scroll Velocity Score ─────────────────────────────────────
   function computeScrollVelocityScore() {
-    // Work with even just 1 scroll event
     if (state.scrollEvents.length === 0) return 0;
     const recent = state.scrollEvents.slice(-10);
     const avgVelocity = recent.reduce((s, e) => s + e.velocity, 0) / recent.length;
@@ -162,9 +284,10 @@
   }
 
   // ─── Signal 4: Time Score ─────────────────────────────────────────────────
+  // Uses getTotalElapsed() — never resets on tab switch.
   // More aggressive scale: 8 min = 0.4, 12 min = 0.65 (crosses threshold alone)
   function computeTimeScore() {
-    const elapsed = (Date.now() - state.startTime) / 1000 / 60; // minutes
+    const elapsed = getTotalElapsed() / 1000 / 60; // minutes
     if (elapsed < 3)  return 0;
     if (elapsed < 5)  return 0.15;
     if (elapsed < 8)  return 0.35;
@@ -177,11 +300,10 @@
   // ─── Signal 5: Temporal Risk (time of day) ────────────────────────────────
   function computeTemporalScore() {
     const hour = new Date().getHours();
-    // Late night (22-02) and early morning (05-07) = higher risk
     if (hour >= 22 || hour < 2) return 1.0;
-    if (hour >= 2 && hour < 6) return 0.8;
-    if (hour >= 6 && hour < 8) return 0.5;
-    if (hour >= 13 && hour < 15) return 0.3; // post-lunch dip
+    if (hour >= 2 && hour < 6)  return 0.8;
+    if (hour >= 6 && hour < 8)  return 0.5;
+    if (hour >= 13 && hour < 15) return 0.3;
     return 0.2;
   }
 
@@ -193,48 +315,101 @@
     return Math.min(1.0, repetitionRate * 2);
   }
 
-  // ─── Intent Classifier ───────────────────────────────────────────────────
+  // ─── Intent Classifier ────────────────────────────────────────────────────
+  /**
+   * Classifies the user's current scrolling intent and returns structured
+   * breakdown data for both the session tracking and the explainer UI.
+   *
+   * Classification logic:
+   *  1. URL contains search indicators (search, q=, find, explore) + low time → "research"
+   *  2. High velocity (>0.6) + high repetition (>0.4) + significant time (>0.5) → "habitual"
+   *  3. High time (>0.6) OR high repetition (>0.5) → "habitual"
+   *  4. Reels/Shorts mode always → "habitual" (by design: mindless short video = habitual)
+   *  5. Otherwise → "entertainment"
+   */
   function classifyIntent() {
     const url = location.href.toLowerCase();
     const searchIndicators = ['search', 'query', 'q=', 's=', 'find', 'explore'];
     const isSearching = searchIndicators.some((ind) => url.includes(ind));
 
-    const timeScore = computeTimeScore();
-    const velocityScore = computeScrollVelocityScore();
+    const timeScore       = computeTimeScore();
+    const velocityScore   = computeScrollVelocityScore();
     const repetitionScore = computeRepetitionScore();
+    const temporalScore   = computeTemporalScore();
 
-    if (isSearching && timeScore < 0.4) return 'research';
-    if (velocityScore > 0.6 && repetitionScore > 0.4 && timeScore > 0.5) return 'habitual';
-    if (timeScore < 0.3 && velocityScore < 0.4) return 'entertainment';
-    if (timeScore > 0.6 || repetitionScore > 0.5) return 'habitual';
-    return 'entertainment';
+    let intent;
+    let reason;
+
+    if (state.isReelsMode) {
+      intent = 'habitual';
+      reason = 'Short-form video feed detected (Reels/Shorts) — mindless auto-play loop';
+    } else if (isSearching && timeScore < 0.4) {
+      intent = 'research';
+      reason = 'URL contains search indicators and session is still short';
+    } else if (velocityScore > 0.6 && repetitionScore > 0.4 && timeScore > 0.5) {
+      intent = 'habitual';
+      reason = 'High scroll velocity + repeated content + extended time';
+    } else if (timeScore > 0.6 || repetitionScore > 0.5) {
+      intent = 'habitual';
+      reason = timeScore > 0.6 ? 'Extended session duration' : 'High content repetition rate';
+    } else if (timeScore < 0.3 && velocityScore < 0.4) {
+      intent = 'entertainment';
+      reason = 'Short session with moderate scroll speed';
+    } else {
+      intent = 'entertainment';
+      reason = 'No strong habitual or research signals detected';
+    }
+
+    // Store structured breakdown for the explainer UI
+    state.intentBreakdown = {
+      intent,
+      reason,
+      signals: [
+        { label: 'Time on page',      value: timeScore,       pct: Math.round(timeScore * 100),       icon: 'fa-clock',          color: timeScore > 0.6 ? '#ef4444' : '#f59e0b' },
+        { label: 'Scroll velocity',   value: velocityScore,   pct: Math.round(velocityScore * 100),   icon: 'fa-gauge-high',     color: velocityScore > 0.6 ? '#ef4444' : '#06b6d4' },
+        { label: 'Content repetition',value: repetitionScore, pct: Math.round(repetitionScore * 100), icon: 'fa-rotate',         color: repetitionScore > 0.5 ? '#ef4444' : '#a78bfa' },
+        { label: 'Temporal risk',     value: temporalScore,   pct: Math.round(temporalScore * 100),   icon: 'fa-moon',           color: temporalScore > 0.7 ? '#ef4444' : '#818cf8' },
+        { label: 'Reels / Shorts',    value: state.isReelsMode ? 1.0 : 0, pct: state.isReelsMode ? 100 : 0, icon: 'fa-film', color: state.isReelsMode ? '#ef4444' : '#6b7280' },
+      ],
+      tabSwitchCount: state.tabSwitchCount,
+      isSearching,
+    };
+
+    return intent;
   }
 
   // ─── Doom Score Computation ───────────────────────────────────────────────
   function computeDoomScore() {
-    // Time is the dominant signal — if you've been scrolling long, that IS doomscrolling
     const weights = {
-      time: 0.40,        // raised from 0.25 — time is the clearest signal
+      time: 0.40,
       velocity: 0.20,
       repetition: 0.15,
       sessionLength: 0.15,
       temporal: 0.10,
     };
 
-    const timeScore = computeTimeScore();
-    const velocityScore = computeScrollVelocityScore();
-    const repetitionScore = computeRepetitionScore();
-    const temporalScore = computeTemporalScore();
-
-    // Session length: normalize by pixels. ~3000px scroll = light, ~30000px = heavy
+    const timeScore         = computeTimeScore();
+    const velocityScore     = computeScrollVelocityScore();
+    const repetitionScore   = computeRepetitionScore();
+    const temporalScore     = computeTemporalScore();
     const sessionLengthScore = Math.min(1.0, state.scrollDistance / 30000);
 
-    const score =
-      timeScore * weights.time +
-      velocityScore * weights.velocity +
-      repetitionScore * weights.repetition +
+    let score =
+      timeScore         * weights.time +
+      velocityScore     * weights.velocity +
+      repetitionScore   * weights.repetition +
       sessionLengthScore * weights.sessionLength +
-      temporalScore * weights.temporal;
+      temporalScore     * weights.temporal;
+
+    // Boost doom score for reels/shorts: passive auto-play is a strong signal
+    if (state.isReelsMode) {
+      score = Math.min(1.0, score + 0.15);
+    }
+
+    // Small evasion penalty: each tab-switch attempt adds a tiny signal
+    if (state.tabSwitchCount >= 3) {
+      score = Math.min(1.0, score + Math.min(0.10, state.tabSwitchCount * 0.02));
+    }
 
     return Math.min(1.0, score);
   }
@@ -251,28 +426,28 @@
     if (!state.sessionActive) return;
 
     state.doomScore = computeDoomScore();
-    state.intent = classifyIntent();
-    const elapsedMs = Date.now() - state.startTime;
+    state.intent    = classifyIntent();
+    const elapsedMs = getTotalElapsed();
 
     const response = await sendMsg('SESSION_UPDATE', {
-      hostname,                                          // so SW can rebuild session if restarted
-      elapsedMs,                                         // so SW can restore session start time
+      hostname,
+      elapsedMs,
       scrollDistance: state.scrollDistance,
       scrollVelocityAvg: computeScrollVelocityScore(),
       doomScore: state.doomScore,
       capturedTexts: state.capturedTexts,
       intent: state.intent,
+      tabSwitchCount: state.tabSwitchCount,
+      isReelsMode: state.isReelsMode,
     });
 
-    // ── SW restart recovery: if session was lost, re-register it ──────────────
+    // SW restart recovery
     if (!response || response.reason === 'no-session') {
       await sendMsg('SESSION_START', { hostname });
-      return; // will re-check next tick
+      return;
     }
 
-    // ── Hard time-based trigger (independent of doom score) ───────────────────
-    // After 10 minutes of continuous scrolling → always intervene, regardless of score
-    const elapsedMin = elapsedMs / 60000;
+    const elapsedMin     = elapsedMs / 60000;
     const hardTimeTrigger = elapsedMin >= 10;
 
     const shouldIntervene =
@@ -285,6 +460,69 @@
     }
   }
 
+  // ─── Path-Aware Session Management ───────────────────────────────────────
+  /**
+   * Called whenever the URL path changes (page load or SPA navigation).
+   * Handles starting/stopping/reconfiguring the session based on current path.
+   */
+  async function onPathChange() {
+    if (isExcludedPath()) {
+      // On a messaging/DM page — kill any active session
+      if (state.sessionActive) {
+        await endSession();
+      }
+      return;
+    }
+
+    const nowReels = isReelsOrShortsPath();
+
+    if (!state.sessionActive) {
+      // Start a fresh session on this path
+      state.isReelsMode = nowReels;
+      await startSession();
+    } else {
+      // Session already running — just update the mode flag
+      const modeChanged = state.isReelsMode !== nowReels;
+      state.isReelsMode = nowReels;
+
+      if (nowReels) {
+        // Entering reels: attach observer if not already set up
+        if (!state.reelsObserver) setupReelsObserver();
+      } else {
+        // Leaving reels: disconnect observer
+        if (state.reelsObserver) {
+          state.reelsObserver.disconnect();
+          state.reelsObserver = null;
+        }
+      }
+
+      if (modeChanged) {
+        // Immediately re-score so reels boost takes effect
+        updateLoop();
+      }
+    }
+  }
+
+  // ─── SPA Navigation Listener ──────────────────────────────────────────────
+  function hookSPANavigation() {
+    // Intercept History API pushState and replaceState
+    const _pushState    = history.pushState.bind(history);
+    const _replaceState = history.replaceState.bind(history);
+
+    history.pushState = function (...args) {
+      _pushState(...args);
+      onPathChange();
+    };
+
+    history.replaceState = function (...args) {
+      _replaceState(...args);
+      onPathChange();
+    };
+
+    // Also handle browser back/forward
+    window.addEventListener('popstate', onPathChange);
+  }
+
   // ─── Session Lifecycle ────────────────────────────────────────────────────
   async function startSession(retryCount = 0) {
     if (state.sessionActive) return;
@@ -292,7 +530,6 @@
     const response = await sendMsg('SESSION_START', { hostname });
 
     if (!response) {
-      // SW might be waking up — retry with backoff (up to 4 times)
       if (retryCount < 4) {
         setTimeout(() => startSession(retryCount + 1), 1500 * (retryCount + 1));
       }
@@ -305,12 +542,13 @@
     }
 
     state.sessionActive = true;
-    state.startTime = Date.now();
+    // Resume the timer from wherever it was paused (or start fresh)
+    resumeTimer();
 
     // Scroll listener
     window.addEventListener('scroll', handleScroll, { passive: true });
 
-    // Update loop every 10 seconds (was 15s)
+    // Update loop every 10 seconds
     state.updateInterval = setInterval(updateLoop, 10000);
 
     // Content capture every 20 seconds
@@ -319,8 +557,13 @@
     // Initial capture after 3 seconds
     setTimeout(captureVisibleText, 3000);
 
-    // Run an initial check after 30 seconds to catch early habitual scrolling
+    // Run an initial check after 30 seconds
     setTimeout(updateLoop, 30000);
+
+    // Set up reels observer if on a reels path
+    if (state.isReelsMode) {
+      setupReelsObserver();
+    }
   }
 
   async function endSession() {
@@ -330,6 +573,11 @@
     clearInterval(state.updateInterval);
     clearInterval(state.textCaptureInterval);
     window.removeEventListener('scroll', handleScroll);
+
+    if (state.reelsObserver) {
+      state.reelsObserver.disconnect();
+      state.reelsObserver = null;
+    }
 
     await sendMsg('SESSION_END', {});
   }
@@ -342,6 +590,44 @@
     return `${sec}s`;
   }
 
+  function renderIntentBreakdown(breakdown) {
+    if (!breakdown) return '';
+
+    const signalRows = breakdown.signals.map((sig) => `
+      <div class="ms-signal-row">
+        <span class="ms-signal-icon" style="color:${sig.color}"><i class="${sig.icon}"></i></span>
+        <span class="ms-signal-label">${sig.label}</span>
+        <div class="ms-signal-bar-wrap">
+          <div class="ms-signal-bar" style="width:${sig.pct}%;background:${sig.color}"></div>
+        </div>
+        <span class="ms-signal-pct" style="color:${sig.color}">${sig.pct}%</span>
+      </div>
+    `).join('');
+
+    const evasionNote = breakdown.tabSwitchCount >= 2
+      ? `<div class="ms-evasion-note"><i class="fa-solid fa-triangle-exclamation"></i> Tab-switched ${breakdown.tabSwitchCount}x — timer kept running</div>`
+      : '';
+
+    const searchNote = breakdown.isSearching
+      ? `<div class="ms-search-note"><i class="fa-solid fa-magnifying-glass"></i> Search intent detected in URL</div>`
+      : '';
+
+    return `
+      <details class="ms-breakdown" id="ms-breakdown">
+        <summary class="ms-breakdown-summary">
+          <i class="fa-solid fa-chart-bar"></i> Why was this detected?
+          <i class="fa-solid fa-chevron-down ms-breakdown-chevron"></i>
+        </summary>
+        <div class="ms-breakdown-body">
+          <div class="ms-breakdown-reason">${breakdown.reason}</div>
+          <div class="ms-signals">${signalRows}</div>
+          ${evasionNote}
+          ${searchNote}
+        </div>
+      </details>
+    `;
+  }
+
   function showIntervention(sessionDuration) {
     if (state.interventionShown) return;
     if (document.getElementById('mindscroll-intervention')) return;
@@ -349,16 +635,16 @@
     state.interventionShown = true;
     sendMsg('INTERVENTION_SHOWN', { hostname });
 
-    const elapsed = formatDuration(sessionDuration || Date.now() - state.startTime);
+    const elapsed    = formatDuration(sessionDuration || getTotalElapsed());
     const intentLabels = {
       research:      '<i class="fa-solid fa-magnifying-glass"></i> Research Mode',
       entertainment: '<i class="fa-solid fa-film"></i> Entertainment Mode',
       habitual:      '<i class="fa-solid fa-rotate"></i> Habitual Scrolling',
       unknown:       '<i class="fa-solid fa-mobile-screen"></i> Scrolling Session',
     };
-    const intentLabel = intentLabels[state.intent] || intentLabels.unknown;
-
+    const intentLabel  = intentLabels[state.intent] || intentLabels.unknown;
     const scorePercent = Math.round(state.doomScore * 100);
+    const breakdownHtml = renderIntentBreakdown(state.intentBreakdown);
 
     const overlay = document.createElement('div');
     overlay.id = 'mindscroll-intervention';
@@ -411,6 +697,8 @@
               ${getPersonalizedMessage(state.intent, elapsed)}
             </p>
           </div>
+
+          ${breakdownHtml}
 
           <div class="ms-actions">
             <button class="ms-btn ms-btn-primary" id="ms-take-break">
@@ -471,7 +759,6 @@
 
     document.body.appendChild(overlay);
 
-    // Animate in
     requestAnimationFrame(() => {
       overlay.classList.add('ms-visible');
     });
@@ -503,10 +790,10 @@
   }
 
   function bindInterventionEvents(overlay) {
-    const card = overlay.querySelector('#ms-card');
+    const card        = overlay.querySelector('#ms-card');
     const summaryPanel = overlay.querySelector('#ms-summary-panel');
-    const breakPanel = overlay.querySelector('#ms-break-panel');
-    const focusPanel = overlay.querySelector('#ms-focus-panel');
+    const breakPanel  = overlay.querySelector('#ms-break-panel');
+    const focusPanel  = overlay.querySelector('#ms-focus-panel');
 
     // Dismiss
     overlay.querySelector('#ms-dismiss').addEventListener('click', () => {
@@ -558,7 +845,6 @@
       btn.addEventListener('click', () => {
         const minutes = parseInt(btn.dataset.minutes);
         sendMsg('INTERVENTION_ACCEPTED', { action: 'focus', minutes });
-        const msg = overlay.querySelector('#ms-message-text');
         focusPanel.innerHTML = `
           <div class="ms-focus-confirmed">
             <div class="ms-focus-check">✅</div>
@@ -604,7 +890,7 @@
   }
 
   function dismissIntervention(overlay) {
-    state.dismissedAt = Date.now();
+    state.dismissedAt      = Date.now();
     state.interventionShown = false;
     sendMsg('INTERVENTION_DISMISSED', {});
     overlay.classList.remove('ms-visible');
@@ -614,20 +900,49 @@
   }
 
   // ─── Visibility / Page Lifecycle ──────────────────────────────────────────
+  // KEY FIX: Do NOT call endSession/startSession on visibility change.
+  // Instead, pause/resume the timer so accumulated time is preserved.
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
-      endSession();
+      // Tab was hidden (minimized, switched away) — freeze the clock
+      pauseTimer();
+
+      // Track evasion: count every hide + restore pair
+      // We increment here; the restore side is counted in the else branch below
+      state.tabSwitchCount++;
+
+      // Notify service worker to log the tab switch (for evasion tracking)
+      sendMsg('SESSION_TAB_SWITCH', {
+        hostname,
+        tabSwitchCount: state.tabSwitchCount,
+        elapsedMs: getTotalElapsed(),
+      });
     } else {
-      startSession();
+      // Tab is visible again — resume the clock from where we left off
+      resumeTimer();
+
+      // If on an excluded path, don't start/resume
+      if (isExcludedPath()) return;
+
+      // If session somehow ended (e.g. settings change), restart it
+      if (!state.sessionActive) {
+        startSession();
+      }
     }
   });
 
   window.addEventListener('beforeunload', () => {
+    pauseTimer();
     endSession();
   });
 
   // ─── Initialize ───────────────────────────────────────────────────────────
+  // Hook SPA navigation before first path evaluation
+  hookSPANavigation();
+
+  // Initial path check — this also calls startSession() if appropriate
   if (!document.hidden) {
-    startSession();
+    state.isReelsMode = isReelsOrShortsPath();
+    onPathChange();
   }
 })();
