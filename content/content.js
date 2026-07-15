@@ -424,6 +424,10 @@
   // ─── Main Update Loop ─────────────────────────────────────────────────────
   async function updateLoop() {
     if (!state.sessionActive) return;
+    // KEY FIX: If the tab is hidden (background), do NOT send SESSION_UPDATE.
+    // Sending it would cause the SW to set isPaused = false and un-pause the timer,
+    // defeating the tab-switch pause logic.
+    if (document.hidden) return;
 
     state.doomScore = computeDoomScore();
     state.intent    = classifyIntent();
@@ -751,7 +755,8 @@
         </div>
 
         <div class="ms-footer">
-          <span class="ms-footer-text">You're in control • </span>
+          <span class="ms-footer-text">You're in control</span>
+          <span class="ms-footer-sep">•</span>
           <a class="ms-footer-link" id="ms-open-dashboard">Open Dashboard</a>
         </div>
       </div>
@@ -907,11 +912,10 @@
       // Tab was hidden (minimized, switched away) — freeze the clock
       pauseTimer();
 
-      // Track evasion: count every hide + restore pair
-      // We increment here; the restore side is counted in the else branch below
+      // Track evasion: count every hide
       state.tabSwitchCount++;
 
-      // Notify service worker to log the tab switch (for evasion tracking)
+      // Notify service worker to pause this session and log the tab switch
       sendMsg('SESSION_TAB_SWITCH', {
         hostname,
         tabSwitchCount: state.tabSwitchCount,
@@ -923,6 +927,14 @@
 
       // If on an excluded path, don't start/resume
       if (isExcludedPath()) return;
+
+      // Immediately tell the SW this session is active again (un-pause it)
+      // Don't wait for the 10-second SESSION_UPDATE interval.
+      sendMsg('SESSION_RESUME', {
+        hostname,
+        elapsedMs: getTotalElapsed(),
+        tabSwitchCount: state.tabSwitchCount,
+      });
 
       // If session somehow ended (e.g. settings change), restart it
       if (!state.sessionActive) {

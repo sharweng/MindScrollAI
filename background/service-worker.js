@@ -115,6 +115,26 @@ async function handleMessage(message, sender) {
       return { ok: true };
     }
 
+    case 'SESSION_RESUME': {
+      // Content script sends this immediately when the tab becomes visible again.
+      // Un-pause the session so the popup shows live timing again.
+      const { elapsedMs: resumeElapsed, hostname: resumeHost, tabSwitchCount: resumeSwitchCount } = payload;
+      let resumeSession = activeSessions.get(tabId);
+      if (!resumeSession && resumeHost) {
+        resumeSession = createSession(tabId, resumeHost);
+        activeSessions.set(tabId, resumeSession);
+      }
+      if (resumeSession) {
+        if (resumeElapsed !== undefined) resumeSession.lastElapsedMs = resumeElapsed;
+        if (resumeSwitchCount !== undefined) resumeSession.tabSwitchCount = resumeSwitchCount;
+        resumeSession.lastSeenAt = Date.now();
+        resumeSession.isPaused = false;  // ← un-pause the clock
+        resumeSession.lastActivity = Date.now();
+        console.log(`[MindScroll SW] Tab resumed for tab ${tabId}, elapsed ${resumeElapsed}ms`);
+      }
+      return { ok: true };
+    }
+
     case 'SESSION_UPDATE': {
       const {
         scrollDistance, scrollVelocityAvg, doomScore, capturedTexts,
