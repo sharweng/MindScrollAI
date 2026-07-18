@@ -1,9 +1,9 @@
-// ── Get the return URL from query params ─────────────────────────────────
-const params   = new URLSearchParams(location.search);
-const returnTo = params.get('return') || null;
-const totalSec = parseInt(params.get('duration') || '300'); // default 5 min
+// ── Read URL params (fallback values only; actual timer comes from SW state) ──
+const params         = new URLSearchParams(location.search);
+const urlReturnTo    = params.get('return') || null;
+const urlDurationSec = parseInt(params.get('duration') || '300');
 
-// ── Generate floating particles ──────────────────────────────────────────
+// ── Generate floating particles ───────────────────────────────────────────────
 const particleContainer = document.getElementById('particles');
 for (let i = 0; i < 18; i++) {
   const p = document.createElement('div');
@@ -19,21 +19,21 @@ for (let i = 0; i < 18; i++) {
   particleContainer.appendChild(p);
 }
 
-// ── Progress ring setup ──────────────────────────────────────────────────
-const progressFill = document.getElementById('progress-fill');
-const RADIUS       = 130;
+// ── Progress ring setup ───────────────────────────────────────────────────────
+const progressFill  = document.getElementById('progress-fill');
+const RADIUS        = 130;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 progressFill.style.strokeDasharray  = CIRCUMFERENCE;
 progressFill.style.strokeDashoffset = 0;
 
-// ── Messages at different stages ─────────────────────────────────────────
+// ── Stage-based messages ──────────────────────────────────────────────────────
 const stages = [
-  { at: 300, title: 'Take a Breath',          sub: 'Step away from the screen. Your mind is resetting.' },
-  { at: 240, title: 'Close Your Eyes',         sub: 'Give your eyes a rest. Breathe in slowly, breathe out.' },
-  { at: 180, title: 'Halfway There',           sub: 'You\'re doing great. Feel the tension release.' },
-  { at: 120, title: 'Almost Done',             sub: 'Your mind is clearing. Prepare to return refreshed.' },
-  { at:  60, title: 'Last Minute',             sub: 'One more minute. Breathe deeply and come back present.' },
-  { at:   0, title: 'Welcome Back',            sub: 'Your break is over. Return with fresh eyes and intention.' },
+  { at: 300, title: 'Take a Breath',  sub: 'Step away from the screen. Your mind is resetting.' },
+  { at: 240, title: 'Close Your Eyes', sub: 'Give your eyes a rest. Breathe in slowly, breathe out.' },
+  { at: 180, title: 'Halfway There',  sub: "You're doing great. Feel the tension release." },
+  { at: 120, title: 'Almost Done',    sub: 'Your mind is clearing. Prepare to return refreshed.' },
+  { at:  60, title: 'Last Minute',    sub: 'One more minute. Breathe deeply and come back present.' },
+  { at:   0, title: 'Welcome Back',   sub: 'Your break is over. Return with fresh eyes and intention.' },
 ];
 
 function updateMessage(remaining) {
@@ -46,8 +46,11 @@ function updateMessage(remaining) {
   }
 }
 
-// ── Countdown logic ───────────────────────────────────────────────────────
-let remaining = totalSec;
+// ── Runtime state (set after reading SW session) ──────────────────────────────
+let remaining  = urlDurationSec;
+let totalSec   = urlDurationSec;
+let returnTo   = urlReturnTo;
+let tickHandle = null;
 
 function formatTime(sec) {
   const m = Math.floor(sec / 60);
@@ -56,64 +59,89 @@ function formatTime(sec) {
 }
 
 function tick() {
-  // Update countdown display
   document.getElementById('countdown').textContent = formatTime(remaining);
 
-  // Update ring progress
   const pct    = remaining / totalSec;
   const offset = CIRCUMFERENCE * (1 - pct);
   progressFill.style.strokeDashoffset = offset;
-
-  // Update linear bar
   document.getElementById('progress-bar').style.width = `${pct * 100}%`;
 
-  // Update message
   updateMessage(remaining);
 
   if (remaining <= 0) {
-    // Break done!
     showDoneState();
     return;
   }
 
   remaining--;
-  setTimeout(tick, 1000);
+  tickHandle = setTimeout(tick, 1000);
 }
 
 function showDoneState() {
   document.getElementById('done-overlay').classList.add('visible');
-  // Auto-return after 3 seconds
   setTimeout(() => goBack(), 3000);
 }
 
 function goBack() {
-  // Tell the SW the break is over
+  clearTimeout(tickHandle);
+  // Tell SW the break is over — clears break state and lifts tab restrictions
   chrome.runtime.sendMessage({ type: 'END_BREAK' });
-  
-  if (returnTo) {
-    location.href = returnTo;
-  } else {
-    // Fallback
-    location.href = 'chrome://newtab';
-  }
+  setTimeout(() => {
+    if (returnTo) {
+      location.href = returnTo;
+    } else {
+      history.back();
+    }
+  }, 100);
 }
 
-// ── Start ─────────────────────────────────────────────────────────────────
-tick();
+// ── Main entry: sync with SW session storage, then start ─────────────────────
+chrome.tabs.getCurrent((currentTab) => {
+  const myTabId = currentTab?.id ?? null;
 
-// Tell SW we are on a break
-chrome.runtime.sendMessage({ type: 'START_BREAK' });
+  chrome.storage.session.get('mindscroll_break', (result) => {
+    const existing = result.mindscroll_break;
 
-// ── End early button ──────────────────────────────────────────────────────
-document.getElementById('btn-end-early').addEventListener('click', () => {
-  goBack();
+    if (existing && existing.active && existing.endTime > Date.now()) {
+      // There is already a running break — sync to it
+      remaining = Math.max(0, Math.round((existing.endTime - Date.now()) / 1000));
+      totalSec  = existing.durationSec || urlDurationSec;
+      returnTo  = existing.returnUrl   || urlReturnTo;
+      // Tell SW this tab is now hosting the break (update breakTabId)
+      chrome.runtime.sendMessage({
+        type: 'START_BREAK',
+        payload: {
+          breakTabId:  myTabId,
+          endTime:     existing.endTime,
+          durationSec: existing.durationSec,
+          returnUrl:   existing.returnUrl,
+        },
+      });
+    } else {
+      // First time — register this as the break session
+      const endTime = Date.now() + remaining * 1000;
+      chrome.runtime.sendMessage({
+        type: 'START_BREAK',
+        payload: {
+          breakTabId:  myTabId,
+          endTime,
+          durationSec: remaining,
+          returnUrl:   returnTo,
+        },
+      });
+    }
+
+    // Start the countdown
+    tick();
+  });
 });
 
-document.getElementById('done-return').addEventListener('click', () => {
-  goBack();
-});
+// ── Buttons ───────────────────────────────────────────────────────────────────
+document.getElementById('btn-end-early').addEventListener('click', goBack);
+document.getElementById('done-return').addEventListener('click', goBack);
 
-// ── Prevent back navigation accidentally during break ─────────────────────
+// ── Prevent browser back-button during break ──────────────────────────────────
+// (URL bar changes are handled by the SW via chrome.tabs.onUpdated)
 history.pushState(null, '', location.href);
 window.addEventListener('popstate', () => {
   history.pushState(null, '', location.href);

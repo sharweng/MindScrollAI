@@ -750,6 +750,12 @@
             <button class="ms-focus-opt" data-minutes="30">30 min</button>
             <button class="ms-focus-opt" data-minutes="60">1 hour</button>
           </div>
+          <div class="ms-focus-custom">
+            <span class="ms-focus-custom-label">Custom:</span>
+            <input class="ms-focus-custom-input" id="ms-custom-minutes" type="number" min="1" max="480" placeholder="45" />
+            <span class="ms-focus-unit">min</span>
+            <button class="ms-focus-custom-btn" id="ms-custom-set">Set</button>
+          </div>
           <div class="ms-focus-msg">We'll remind you when it's time to return.</div>
           <button class="ms-focus-back" id="ms-focus-back"><i class="fa-solid fa-arrow-left"></i> Back</button>
         </div>
@@ -792,6 +798,20 @@
     };
     const pool = messages[intent] || messages.unknown;
     return pool[Math.floor(Math.random() * pool.length)];
+  }
+
+  function setFocusTimer(minutes, focusPanel, overlay) {
+    const label = minutes >= 60
+      ? `${Math.floor(minutes / 60)} hour${minutes >= 120 ? 's' : ''}${minutes % 60 ? ` ${minutes % 60} min` : ''}`
+      : `${minutes} minute${minutes !== 1 ? 's' : ''}`;
+    sendMsg('INTERVENTION_ACCEPTED', { action: 'focus', minutes });
+    focusPanel.innerHTML = `
+      <div class="ms-focus-confirmed">
+        <div class="ms-focus-check">✅</div>
+        <div class="ms-focus-set-msg">Focus timer set for <strong>${label}</strong>.<br>We'll notify you when it's time to return!</div>
+      </div>
+    `;
+    setTimeout(() => dismissIntervention(overlay), 2500);
   }
 
   function bindInterventionEvents(overlay) {
@@ -857,15 +877,25 @@
     overlay.querySelectorAll('.ms-focus-opt').forEach((btn) => {
       btn.addEventListener('click', () => {
         const minutes = parseInt(btn.dataset.minutes);
-        sendMsg('INTERVENTION_ACCEPTED', { action: 'focus', minutes });
-        focusPanel.innerHTML = `
-          <div class="ms-focus-confirmed">
-            <div class="ms-focus-check">✅</div>
-            <div class="ms-focus-set-msg">Focus timer set for <strong>${minutes} minutes</strong>.<br>We'll notify you when it's time to return!</div>
-          </div>
-        `;
-        setTimeout(() => dismissIntervention(overlay), 2500);
+        setFocusTimer(minutes, focusPanel, overlay);
       });
+    });
+
+    // Custom focus timer
+    overlay.querySelector('#ms-custom-set').addEventListener('click', () => {
+      const input = overlay.querySelector('#ms-custom-minutes');
+      const minutes = parseInt(input.value);
+      if (!minutes || minutes < 1 || minutes > 480) {
+        input.style.borderColor = '#ef4444';
+        setTimeout(() => { input.style.borderColor = ''; }, 1200);
+        return;
+      }
+      setFocusTimer(minutes, focusPanel, overlay);
+    });
+
+    // Allow Enter key in custom input
+    overlay.querySelector('#ms-custom-minutes').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') overlay.querySelector('#ms-custom-set').click();
     });
 
     // Open dashboard

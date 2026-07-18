@@ -367,12 +367,18 @@ async function handleMessage(message, sender) {
     }
 
     case 'START_BREAK': {
-      isBreakActive = true;
+      // break.js sends this with its tabId and the computed endTime
+      const { breakTabId, endTime, durationSec, returnUrl } = payload;
+      breakInfo = { active: true, breakTabId, endTime, durationSec, returnUrl };
+      await chrome.storage.session.set({ mindscroll_break: breakInfo });
+      console.log(`[MindScroll SW] Break started: tab ${breakTabId}, ends at ${new Date(endTime).toISOString()}`);
       return { ok: true };
     }
 
     case 'END_BREAK': {
-      isBreakActive = false;
+      breakInfo = null;
+      await chrome.storage.session.remove('mindscroll_break');
+      console.log('[MindScroll SW] Break ended — restrictions lifted.');
       return { ok: true };
     }
 
@@ -381,31 +387,110 @@ async function handleMessage(message, sender) {
   }
 }
 
-// ─── Break interception ───────────────────────────────────────────────────────
-let isBreakActive = false;
+// ─── Break state (single-instance enforcement) ───────────────────────────────
+// Persisted in chrome.storage.session so it survives SW restarts.
+// Shape: { active, breakTabId, endTime, durationSec, returnUrl }
+let breakInfo = null;
 
-chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
-  if (isBreakActive && changeInfo.url) {
-    const settings = await getSettings();
-    if (!settings.enabled) return;
+// Restore break state when SW wakes up after being killed
+(async () => {
+  try {
+    const result = await chrome.storage.session.get('mindscroll_break');
+    if (result.mindscroll_break?.active && result.mindscroll_break.endTime > Date.now()) {
+      breakInfo = result.mindscroll_break;
+      console.log('[MindScroll SW] Restored break state from session storage');
+    }
+  } catch (e) {}
+})();
+
+function getBreakPageUrl(returnUrl) {
+  const base      = chrome.runtime.getURL('break/break.html');
+  const remaining = breakInfo ? Math.max(0, Math.round((breakInfo.endTime - Date.now()) / 1000)) : 300;
+  return base + '?return=' + encodeURIComponent(returnUrl || '') + '&duration=' + remaining;
+}
+
+// ─── Tab activation: enforce break single-instance + pause scrolling sessions ─
+chrome.tabs.onActivated.addListener(async ({ tabId: activeTabId }) => {
+  // ── Scrolling session pause (existing logic) ──────────────────────────────
+  for (const [id, session] of activeSessions) {
+    if (id !== activeTabId && !session.isPaused) {
+      session.isPaused = true;
+      session.lastSeenAt = Date.now();
+    }
+  }
+
+  // ── Break single-instance: if user switches away from break tab → switch back
+  if (breakInfo?.active && breakInfo.breakTabId !== null && activeTabId !== breakInfo.breakTabId) {
+    // Delay slightly so Chrome finishes its own tab-activation transition before
+    // we try to change focus again. Without this delay, Chrome throws
+    // "Tabs cannot be edited right now (user may be dragging a tab)".
+    setTimeout(async () => {
+      try {
+        // Verify break tab still exists
+        await chrome.tabs.get(breakInfo.breakTabId);
+        // Switch focus back to the break tab
+        await chrome.tabs.update(breakInfo.breakTabId, { active: true });
+      } catch (e) {
+        const msg = e?.message || '';
+        if (msg.includes('No tab with id') || msg.includes('Invalid tab ID')) {
+          // Break tab was genuinely closed — lift restrictions
+          breakInfo = null;
+          chrome.storage.session.remove('mindscroll_break');
+        }
+        // Any other error (drag timing, window mismatch, etc.) — ignore silently.
+        // The user will be redirected the next time they click a tracked site.
+      }
+    }, 150);
+  }
+});
+
+// ─── Tab URL changes: protect break tab + intercept tracked-site navigations ─
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
+  if (!changeInfo.url || !breakInfo?.active) return;
+
+  const breakPageBase = chrome.runtime.getURL('break/break.html');
+  const isBreakUrl    = changeInfo.url.startsWith(breakPageBase);
+
+  // 1) If the break tab itself navigates away from the break page → redirect it back
+  if (tabId === breakInfo.breakTabId && !isBreakUrl) {
+    chrome.tabs.update(tabId, { url: getBreakPageUrl(changeInfo.url) });
+    return;
+  }
+
+  // 2) Any other tab navigates to a tracked social-media site → redirect to break page
+  if (tabId !== breakInfo.breakTabId && !isBreakUrl) {
     try {
-      const url = new URL(changeInfo.url);
-      // Strip 'www.' for matching
-      const hostname = url.hostname.replace(/^www\./, '');
-      // The settings.enabledSites uses keys like 'facebook.com', 'youtube.com'
-      // but sometimes might match subdomains or exact domains.
-      // We will check if the hostname matches any enabled site.
-      const isEnabled = Object.keys(settings.enabledSites).some(
+      const settings = await getSettings();
+      if (!settings.enabled) return;
+      const hostname = new URL(changeInfo.url).hostname.replace(/^www\./, '');
+      const isTracked = Object.keys(settings.enabledSites).some(
         site => (hostname === site || hostname.endsWith('.' + site)) && settings.enabledSites[site]
       );
-
-      if (isEnabled) {
-        const breakUrl = chrome.runtime.getURL('break/break.html') + 
-          '?return=' + encodeURIComponent(changeInfo.url) + 
-          '&duration=300';
-        chrome.tabs.update(tabId, { url: breakUrl });
+      if (isTracked) {
+        // Redirect this tab to the break page (timer syncs from session storage)
+        chrome.tabs.update(tabId, { url: getBreakPageUrl(changeInfo.url) });
       }
     } catch (e) {}
+  }
+});
+
+// ─── Break tab closed during break: clear state ───────────────────────────────
+chrome.tabs.onRemoved.addListener((removedTabId) => {
+  if (breakInfo?.active && removedTabId === breakInfo.breakTabId) {
+    breakInfo = null;
+    chrome.storage.session.remove('mindscroll_break');
+    console.log('[MindScroll SW] Break tab closed — break state cleared.');
+  }
+  // Also clean up scrolling session
+  if (activeSessions.has(removedTabId)) {
+    const session  = activeSessions.get(removedTabId);
+    const duration = session.lastElapsedMs || (Date.now() - session.startTime);
+    updateDailyStats((stats) => {
+      stats.totalScrollTime = (stats.totalScrollTime || 0) + duration;
+      stats.longestSession  = Math.max(stats.longestSession || 0, duration);
+      return stats;
+    });
+    activeSessions.delete(removedTabId);
   }
 });
 
@@ -430,27 +515,6 @@ async function refreshWellnessScore() {
   chrome.action.setBadgeBackgroundColor({ color });
   return score;
 }
-
-// ─── Tab activation: pause sessions for tabs that lose focus ─────────────────
-// This is the authoritative source of "which tab is active".
-// The content script's visibilitychange is a backup signal.
-
-chrome.tabs.onActivated.addListener(({ tabId: activeTabId }) => {
-  for (const [id, session] of activeSessions) {
-    if (id !== activeTabId) {
-      // This tab just lost focus — pause its timer if not already paused
-      if (!session.isPaused) {
-        session.isPaused = true;
-        // lastElapsedMs stays as-is; it will be refreshed on next SESSION_UPDATE
-        session.lastSeenAt = Date.now();
-        console.log(`[MindScroll SW] Session paused (tab deactivated) for tab ${id}`);
-      }
-    }
-    // Note: we do NOT unpause the newly active tab here — we wait for the
-    // content script to send SESSION_UPDATE (which sets isPaused = false).
-    // This avoids falsely unpausing excluded-path tabs.
-  }
-});
 
 // ─── Alarms ──────────────────────────────────────────────────────────────────
 
@@ -543,17 +607,4 @@ chrome.runtime.onStartup.addListener(async () => {
   await refreshWellnessScore();
 });
 
-// ─── Tab cleanup ─────────────────────────────────────────────────────────────
 
-chrome.tabs.onRemoved.addListener((tabId) => {
-  if (activeSessions.has(tabId)) {
-    const session = activeSessions.get(tabId);
-    const duration = session.lastElapsedMs || (Date.now() - session.startTime);
-    updateDailyStats((stats) => {
-      stats.totalScrollTime = (stats.totalScrollTime || 0) + duration;
-      stats.longestSession = Math.max(stats.longestSession || 0, duration);
-      return stats;
-    });
-    activeSessions.delete(tabId);
-  }
-});
