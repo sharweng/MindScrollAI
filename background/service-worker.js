@@ -366,10 +366,48 @@ async function handleMessage(message, sender) {
       return { ok: true, score, insights };
     }
 
+    case 'START_BREAK': {
+      isBreakActive = true;
+      return { ok: true };
+    }
+
+    case 'END_BREAK': {
+      isBreakActive = false;
+      return { ok: true };
+    }
+
     default:
       return { ok: false, reason: `Unknown message type: ${type}` };
   }
 }
+
+// ─── Break interception ───────────────────────────────────────────────────────
+let isBreakActive = false;
+
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
+  if (isBreakActive && changeInfo.url) {
+    const settings = await getSettings();
+    if (!settings.enabled) return;
+    try {
+      const url = new URL(changeInfo.url);
+      // Strip 'www.' for matching
+      const hostname = url.hostname.replace(/^www\./, '');
+      // The settings.enabledSites uses keys like 'facebook.com', 'youtube.com'
+      // but sometimes might match subdomains or exact domains.
+      // We will check if the hostname matches any enabled site.
+      const isEnabled = Object.keys(settings.enabledSites).some(
+        site => (hostname === site || hostname.endsWith('.' + site)) && settings.enabledSites[site]
+      );
+
+      if (isEnabled) {
+        const breakUrl = chrome.runtime.getURL('break/break.html') + 
+          '?return=' + encodeURIComponent(changeInfo.url) + 
+          '&duration=300';
+        chrome.tabs.update(tabId, { url: breakUrl });
+      }
+    } catch (e) {}
+  }
+});
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 

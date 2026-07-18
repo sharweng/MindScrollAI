@@ -805,10 +805,18 @@
       dismissIntervention(overlay);
     });
 
-    // Take a break
+    // Take a break — navigate to full-screen break page
     overlay.querySelector('#ms-take-break').addEventListener('click', () => {
       sendMsg('INTERVENTION_ACCEPTED', { action: 'break' });
-      showBreakPanel(breakPanel, overlay);
+
+      // Build the break page URL, passing the current page as the return destination
+      const breakPageUrl = chrome.runtime.getURL('break/break.html') +
+        '?return=' + encodeURIComponent(location.href) +
+        '&duration=300'; // 5 minutes
+
+      // Dismiss overlay cleanly then navigate
+      dismissIntervention(overlay);
+      setTimeout(() => { location.href = breakPageUrl; }, 350);
     });
 
     // Summarize session

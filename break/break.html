@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MindScroll AI — Take a Break</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --violet:    #7c3aed;
+      --violet-lt: #a78bfa;
+      --cyan:      #06b6d4;
+      --cyan-lt:   #67e8f9;
+      --emerald:   #10b981;
+    }
+
+    html, body {
+      width: 100%; height: 100%;
+      font-family: 'Inter', -apple-system, sans-serif;
+      background: #060612;
+      color: #f1f5f9;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    .bg {
+      position: fixed; inset: 0; z-index: 0;
+      background:
+        radial-gradient(ellipse 60% 50% at 50% -10%, rgba(124,58,237,0.22) 0%, transparent 70%),
+        radial-gradient(ellipse 40% 40% at 80% 80%, rgba(6,182,212,0.10) 0%, transparent 60%),
+        radial-gradient(ellipse 30% 30% at 20% 70%, rgba(16,185,129,0.08) 0%, transparent 60%),
+        #060612;
+    }
+
+    .particles { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
+    .particle {
+      position: absolute; border-radius: 50%;
+      background: radial-gradient(circle, rgba(167,139,250,0.6), transparent);
+      animation: float linear infinite;
+    }
+    @keyframes float {
+      0%   { transform: translateY(100vh) scale(0); opacity: 0; }
+      10%  { opacity: 1; }
+      90%  { opacity: 0.6; }
+      100% { transform: translateY(-10vh) scale(1); opacity: 0; }
+    }
+
+    .scene {
+      position: relative; z-index: 2;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      min-height: 100vh; gap: 0;
+      padding: 40px 20px;
+    }
+
+    .brand {
+      position: fixed; top: 24px; left: 50%;
+      transform: translateX(-50%);
+      display: flex; align-items: center; gap: 10px;
+      opacity: 0.55; z-index: 10;
+    }
+    .brand-svg { width: 26px; height: 26px; }
+    .brand-name {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 13px; font-weight: 700;
+      background: linear-gradient(90deg, var(--violet-lt), var(--cyan-lt));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .ring-container {
+      position: relative; width: 280px; height: 280px;
+      display: flex; align-items: center; justify-content: center;
+      margin-bottom: 36px;
+    }
+    .ring-outer {
+      position: absolute; inset: 0; border-radius: 50%;
+      background: conic-gradient(
+        from 0deg,
+        rgba(124,58,237,0.4), rgba(6,182,212,0.4),
+        rgba(16,185,129,0.3), rgba(124,58,237,0.4)
+      );
+      animation: spin 8s linear infinite; filter: blur(1px);
+    }
+    .ring-mask { position: absolute; inset: 6px; border-radius: 50%; background: #060612; }
+    .ring-breath {
+      position: absolute; inset: 12px; border-radius: 50%;
+      background: radial-gradient(circle, rgba(124,58,237,0.08) 0%, rgba(6,182,212,0.04) 50%, transparent 70%);
+      animation: breathe 4s ease-in-out infinite;
+    }
+    @keyframes breathe {
+      0%, 100% { transform: scale(0.92); opacity: 0.6; }
+      50%       { transform: scale(1.06); opacity: 1; }
+    }
+    @keyframes spin {
+      from { transform: rotate(0deg); }
+      to   { transform: rotate(360deg); }
+    }
+
+    .countdown-wrap {
+      position: relative; z-index: 2;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 4px;
+    }
+    .countdown {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 64px; font-weight: 700; line-height: 1;
+      background: linear-gradient(135deg, var(--violet-lt), var(--cyan-lt));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      letter-spacing: -2px;
+      filter: drop-shadow(0 0 20px rgba(124,58,237,0.4));
+    }
+    .countdown-label {
+      font-size: 11px; font-weight: 500;
+      color: rgba(255,255,255,0.35);
+      letter-spacing: 1.5px; text-transform: uppercase;
+    }
+
+    .progress-svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+    .progress-track { fill: none; stroke: rgba(255,255,255,0.04); stroke-width: 3; }
+    .progress-fill  {
+      fill: none; stroke: url(#progressGrad);
+      stroke-width: 3; stroke-linecap: round;
+      transition: stroke-dashoffset 1s linear;
+    }
+
+    .message-wrap {
+      text-align: center; max-width: 420px; margin-bottom: 48px;
+    }
+    .message-title {
+      font-family: 'Space Grotesk', sans-serif;
+      font-size: 28px; font-weight: 700;
+      background: linear-gradient(135deg, #ffffff, rgba(255,255,255,0.7));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      margin-bottom: 10px; line-height: 1.2;
+    }
+    .message-sub {
+      font-size: 15px; color: rgba(255,255,255,0.45); line-height: 1.6;
+    }
+
+    .progress-bar-wrap {
+      width: 320px; max-width: 90vw; height: 4px;
+      background: rgba(255,255,255,0.06); border-radius: 100px;
+      overflow: hidden; margin-bottom: 40px;
+    }
+    .progress-bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--violet), var(--cyan));
+      border-radius: 100px; transition: width 1s linear;
+      box-shadow: 0 0 8px rgba(124,58,237,0.5);
+    }
+
+    .btn-group { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+    .btn-end-early {
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 13px 32px;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 14px;
+      color: rgba(255,255,255,0.55);
+      font-family: 'Inter', sans-serif;
+      font-size: 13px; font-weight: 500;
+      cursor: pointer; transition: all 0.2s ease; letter-spacing: 0.2px;
+    }
+    .btn-end-early:hover {
+      background: rgba(255,255,255,0.09);
+      border-color: rgba(255,255,255,0.22);
+      color: rgba(255,255,255,0.85);
+      transform: translateY(-1px);
+      box-shadow: 0 6px 20px rgba(0,0,0,0.3);
+    }
+    .btn-end-early:active { transform: translateY(0); }
+
+    .btn-hint {
+      font-size: 11px; color: rgba(255,255,255,0.18);
+      text-align: center; line-height: 1.5;
+    }
+
+    /* ── Done overlay ─────────────────────────────────────────────── */
+    .done-overlay {
+      display: none; position: fixed; inset: 0; z-index: 20;
+      background: rgba(6,6,18,0.92); backdrop-filter: blur(8px);
+      flex-direction: column; align-items: center; justify-content: center;
+      gap: 16px; animation: fade-in 0.5s ease;
+    }
+    .done-overlay.visible { display: flex; }
+    .done-icon {
+      font-size: 52px;
+      background: linear-gradient(135deg, var(--violet-lt), var(--emerald));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text; margin-bottom: 4px;
+    }
+    .done-title { font-family: 'Space Grotesk', sans-serif; font-size: 26px; font-weight: 700; color: #ffffff; }
+    .done-sub { font-size: 14px; color: rgba(255,255,255,0.45); text-align: center; max-width: 300px; line-height: 1.6; }
+    .done-return {
+      margin-top: 8px; padding: 12px 28px;
+      background: linear-gradient(135deg, rgba(124,58,237,0.4), rgba(6,182,212,0.25));
+      border: 1px solid rgba(124,58,237,0.5); border-radius: 12px;
+      color: var(--violet-lt); font-family: 'Inter', sans-serif;
+      font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.2s ease;
+    }
+    .done-return:hover {
+      background: linear-gradient(135deg, rgba(124,58,237,0.6), rgba(6,182,212,0.4));
+      box-shadow: 0 6px 20px rgba(124,58,237,0.3);
+    }
+    @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+  </style>
+</head>
+<body>
+  <div class="bg"></div>
+  <div class="particles" id="particles"></div>
+
+  <!-- Done state overlay -->
+  <div class="done-overlay" id="done-overlay">
+    <div class="done-icon"><i class="fa-solid fa-spa"></i></div>
+    <div class="done-title">Break Complete</div>
+    <div class="done-sub">You took a mindful pause. Return with fresh eyes and a clearer mind.</div>
+    <button class="done-return" id="done-return">
+      <i class="fa-solid fa-arrow-left"></i>&nbsp; Return to browsing
+    </button>
+  </div>
+
+  <!-- Brand -->
+  <div class="brand">
+    <svg class="brand-svg" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="16" cy="16" r="14" fill="url(#bGrad)"/>
+      <path d="M10 14c0-3.3 2.7-6 6-6s6 2.7 6 6c0 1.5-.6 2.9-1.5 3.9L22 20h-3l-1-1.5c-.6.3-1.3.5-2 .5s-1.4-.2-2-.5L13 20h-3l1.5-2.1C10.6 16.9 10 15.5 10 14z" fill="white" opacity="0.9"/>
+      <path d="M14 22h4l-1 3h-2l-1-3z" fill="white" opacity="0.7"/>
+      <defs>
+        <linearGradient id="bGrad" x1="0" y1="0" x2="32" y2="32">
+          <stop offset="0%" stop-color="#7c3aed"/>
+          <stop offset="100%" stop-color="#06b6d4"/>
+        </linearGradient>
+      </defs>
+    </svg>
+    <span class="brand-name">MindScroll AI</span>
+  </div>
+
+  <!-- Main scene -->
+  <div class="scene">
+
+    <div class="ring-container">
+      <div class="ring-outer"></div>
+      <div class="ring-mask"></div>
+      <div class="ring-breath"></div>
+
+      <svg class="progress-svg" viewBox="0 0 280 280">
+        <defs>
+          <linearGradient id="progressGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="#7c3aed"/>
+            <stop offset="100%" stop-color="#06b6d4"/>
+          </linearGradient>
+        </defs>
+        <circle class="progress-track" cx="140" cy="140" r="130"/>
+        <circle class="progress-fill" id="progress-fill" cx="140" cy="140" r="130"/>
+      </svg>
+
+      <div class="countdown-wrap">
+        <div class="countdown" id="countdown">5:00</div>
+        <div class="countdown-label">remaining</div>
+      </div>
+    </div>
+
+    <div class="message-wrap">
+      <div class="message-title" id="msg-title">Take a Breath</div>
+      <div class="message-sub" id="msg-sub">Step away from the screen. Your mind is resetting.</div>
+    </div>
+
+    <div class="progress-bar-wrap">
+      <div class="progress-bar-fill" id="progress-bar" style="width:100%"></div>
+    </div>
+
+    <div class="btn-group">
+      <button class="btn-end-early" id="btn-end-early">
+        <i class="fa-solid fa-forward"></i>
+        End break early
+      </button>
+      <div class="btn-hint">Social media is paused — other tabs on tracked sites will also be redirected here.</div>
+    </div>
+
+  </div>
+
+  <!-- External script — required by MV3 CSP (no inline scripts allowed) -->
+  <script src="break.js"></script>
+</body>
+</html>
