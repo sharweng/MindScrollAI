@@ -223,44 +223,93 @@
   // ─── Signal 2: Content Repetition Detector ────────────────────────────────
   function captureVisibleText() {
     try {
-      const visibleElements = document.querySelectorAll(
-        'article, [role="article"], [data-testid*="post"], ' +
-        '.x-post, .tweet, [data-ad-preview], ' +
-        'ytd-rich-item-renderer, .feed-shared-update-v2, ' +
-        '[data-story-id], .Post, .entry-content'
-      );
+      // Platform-specific selectors that target actual post/caption text
+      const SELECTORS = {
+        'facebook.com': [
+          '[data-ad-preview="message"]',
+          'div[dir="auto"] > span',          // post body
+          '[data-testid="post_message"] span',
+          '.xdj266r span',                   // newer FB class
+          'h4 + div span',                   // status updates
+        ],
+        'instagram.com': [
+          'article h1',                      // caption on post page
+          '._a9zs span',                     // feed caption
+          '._aacl._aaco._aacu span',
+          'span[class*="x193iq5w"]',
+          'div[class*="Caption"] span',
+        ],
+        'tiktok.com': [
+          '[data-e2e="video-desc"]',
+          '.tiktok-j2DY65-SpanText',
+          'h1[data-e2e]',
+          'span[class*="tiktok"] p',
+        ],
+        'youtube.com': [
+          '#video-title',                    // Shorts / recommended
+          'ytd-rich-grid-media h3',
+          'ytd-reel-video-renderer h3',
+          '#title yt-formatted-string',
+          '.title.ytd-reel-item-renderer',
+        ],
+        'x.com': [
+          '[data-testid="tweetText"] span',
+          'article div[lang] span',
+        ],
+        'reddit.com': [
+          'h3.Post__title',
+          '[data-testid="post-container"] h3',
+          'div[data-click-id="text"] p',
+          'shreddit-post h1',
+        ],
+        'pinterest.com': [
+          '[data-test-id="pinrep-description"]',
+          'h1[data-test-id]',
+          '.lH2 div span',
+        ],
+      };
+
+      // Junk words to skip — UI chrome, not content
+      const JUNK_PATTERN = /^(like|share|comment|follow|views?|reply|retweet|repost|save|send|watch|read more|see more|translation|translate|load|loading|advertisement|sponsored|promoted|suggest|suggested|follow us|subscribe|notification|turn on|all reactions?|emoji|report|\d+[kmb]?\s*(likes?|comments?|shares?|views?|followers?)|just now|\d+ (min|hr|day|week|month|year)s? ago|•|\.|\.\.\.)+$/i;
+
+      const sels = SELECTORS[hostname] || ['article', '[role="article"]', '[data-testid*="post"]'];
+      const elements = document.querySelectorAll(sels.join(', '));
 
       const texts = [];
-      for (const el of visibleElements) {
+      for (const el of elements) {
         const rect = el.getBoundingClientRect();
-        if (rect.top < window.innerHeight && rect.bottom > 0) {
-          const text = el.innerText?.trim() || '';
-          if (text.length > 20) {
-            texts.push(text.slice(0, 200));
-          }
-        }
+        // Only capture what's actually visible in the viewport
+        if (rect.top > window.innerHeight + 200 || rect.bottom < -200) continue;
+        const raw = (el.innerText || el.textContent || '').trim();
+        // Filter junk and too-short strings
+        if (raw.length < 20 || JUNK_PATTERN.test(raw)) continue;
+        texts.push(raw.slice(0, 250));
       }
 
+      // Fallback: generic visible text if selectors found nothing
       if (texts.length === 0) {
-        const bodyText = document.body.innerText?.slice(0, 2000) || '';
-        if (bodyText.length > 50) texts.push(bodyText.slice(0, 200));
+        document.querySelectorAll('article, [role="article"], p').forEach((el) => {
+          const rect = el.getBoundingClientRect();
+          if (rect.top >= 0 && rect.bottom <= window.innerHeight) {
+            const raw = (el.innerText || '').trim();
+            if (raw.length > 30 && !JUNK_PATTERN.test(raw)) texts.push(raw.slice(0, 250));
+          }
+        });
       }
 
       let newRepetitions = 0;
       for (const text of texts) {
-        const hash = simpleHash(text.slice(0, 100));
+        const hash = simpleHash(text.slice(0, 120));
         if (state.textHashes.has(hash)) {
           newRepetitions++;
         } else {
           state.textHashes.add(hash);
-          state.capturedTexts.push(text.slice(0, 100));
-          if (state.capturedTexts.length > 20) state.capturedTexts.shift();
+          state.capturedTexts.push(text);
+          if (state.capturedTexts.length > 30) state.capturedTexts.shift();
         }
       }
 
-      if (newRepetitions > 0) {
-        state.repetitionCount += newRepetitions;
-      }
+      if (newRepetitions > 0) state.repetitionCount += newRepetitions;
     } catch (e) {
       // Silent fail — page structure may vary
     }

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -71,15 +71,21 @@
   <!-- ── Main Content ────────────────────────────────────────────── -->
   <main class="main" id="main">
 
+    <!-- ── Persistent Topbar ─────────────────────────────────────── -->
+    <div class="topbar" id="topbar">
+      <div class="topbar-date" id="today-date-badge"></div>
+      <button class="theme-toggle-btn" id="theme-toggle" title="Toggle light/dark mode">
+        <i class="fa-solid fa-moon" id="theme-icon"></i>
+      </button>
+    </div>
+
+
     <!-- ── OVERVIEW SECTION ───────────────────────────────────────── -->
     <section class="dash-section" id="section-overview">
       <div class="section-header">
         <div>
           <h1 class="section-title">Digital Wellness Overview</h1>
           <p class="section-subtitle" id="overview-date"></p>
-        </div>
-        <div class="header-actions">
-          <div class="date-badge" id="today-date-badge"></div>
         </div>
       </div>
 
@@ -144,7 +150,7 @@
           </div>
         </div>
         <div class="chart-wrap">
-          <canvas id="wellness-chart" height="180"></canvas>
+          <canvas id="wellness-chart" height="140"></canvas>
         </div>
       </div>
 
@@ -170,7 +176,7 @@
           </div>
         </div>
         <div class="chart-wrap">
-          <canvas id="scroll-time-chart" height="180"></canvas>
+          <canvas id="scroll-time-chart" height="140"></canvas>
         </div>
       </div>
 
@@ -183,7 +189,7 @@
           </div>
         </div>
         <div class="chart-wrap">
-          <canvas id="sessions-chart" height="180"></canvas>
+          <canvas id="sessions-chart" height="140"></canvas>
         </div>
       </div>
     </section>
@@ -191,12 +197,33 @@
     <!-- ── PER-SITE SECTION ───────────────────────────────────────── -->
     <section class="dash-section hidden" id="section-sites">
       <div class="section-header">
-        <h1 class="section-title">Per-Site Breakdown</h1>
-        <p class="section-subtitle">Where you spend your scrolling time</p>
+        <div>
+          <h1 class="section-title">Per-Site Breakdown</h1>
+          <p class="section-subtitle">Where you spend your scrolling time</p>
+        </div>
+        <div class="header-actions">
+          <div class="pill-select" id="sites-range-select">
+            <button class="pill active" data-days="1">Today</button>
+            <button class="pill" data-days="7">7 Days</button>
+            <button class="pill" data-days="30">30 Days</button>
+          </div>
+        </div>
       </div>
 
-      <div class="sites-grid" id="sites-grid">
-        <!-- populated by JS -->
+      <div class="sites-summary-row" id="sites-summary-row"></div>
+
+      <div class="sites-grid" id="sites-grid"></div>
+
+      <div class="site-detail-panel" id="site-detail-panel" style="display:none">
+        <div class="chart-card">
+          <div class="chart-header">
+            <h2 class="chart-title" id="site-detail-title">Site History</h2>
+            <button class="pill" id="site-detail-close" style="margin-left:auto">× Close</button>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="site-detail-chart" height="140"></canvas>
+          </div>
+        </div>
       </div>
     </section>
 

@@ -21,6 +21,37 @@ const SITE_META = {
   'pinterest.com': { icon: '<i class="fa-brands fa-pinterest"></i>',  name: 'Pinterest', color: '#e60023' },
 };
 
+// ─── Theme management ─────────────────────────────────────────────────────
+function getSystemTheme() {
+  return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+}
+
+async function initTheme() {
+  const stored = await new Promise((res) => chrome.storage.local.get('ui_theme', (r) => res(r.ui_theme)));
+  applyTheme(stored || getSystemTheme());
+  window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', async () => {
+    const pref = await new Promise((res) => chrome.storage.local.get('ui_theme', (r) => res(r.ui_theme)));
+    if (!pref) applyTheme(getSystemTheme());
+  });
+}
+
+function applyTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  const icon = $('theme-icon');
+  if (icon) icon.className = theme === 'dark' ? 'fa-solid fa-moon' : 'fa-solid fa-sun';
+}
+
+function initThemeToggle() {
+  const btn = $('theme-toggle');
+  if (!btn) return;
+  btn.addEventListener('click', () => {
+    const current = document.documentElement.getAttribute('data-theme');
+    const next = current === 'dark' ? 'light' : 'dark';
+    applyTheme(next);
+    chrome.storage.local.set({ ui_theme: next });
+  });
+}
+
 // ─── Navigation ───────────────────────────────────────────────────────────────
 let chartsRendered = new Set();
 
@@ -48,6 +79,10 @@ function switchSection(name) {
   if (name === 'trends' && !chartsRendered.has('trends')) {
     chartsRendered.add('trends');
     renderTrendCharts();
+  }
+  if (name === 'sites' && !chartsRendered.has('sites')) {
+    chartsRendered.add('sites');
+    renderSites(1);
   }
 }
 
@@ -175,7 +210,10 @@ function drawLineChart(canvas, data, options = {}) {
 
   // Grid lines
   const gridCount = 4;
-  ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+  const cs = getComputedStyle(document.documentElement);
+  const gridColor = cs.getPropertyValue('--chart-grid').trim();
+  const textColor = cs.getPropertyValue('--chart-text').trim();
+  ctx.strokeStyle = gridColor || 'rgba(255,255,255,0.05)';
   ctx.lineWidth = 1;
   for (let i = 0; i <= gridCount; i++) {
     const y = PAD.top + (i / gridCount) * innerH;
@@ -186,7 +224,7 @@ function drawLineChart(canvas, data, options = {}) {
 
     // Y labels
     const val = Math.round(dataMax - (i / gridCount) * dataMax);
-    ctx.fillStyle = 'rgba(255,255,255,0.25)';
+    ctx.fillStyle = textColor || 'rgba(255,255,255,0.25)';
     ctx.font = '9px Inter, sans-serif';
     ctx.textAlign = 'right';
     ctx.fillText(val + unit, PAD.left - 6, y + 3);
@@ -194,8 +232,27 @@ function drawLineChart(canvas, data, options = {}) {
 
   // Gradient fill
   if (gradient) {
+    const isDark = document.documentElement.getAttribute('data-theme') !== 'light';
+    const fillAlpha = isDark ? 0.18 : 0.04;
+
+    // Build an rgba stop from any color format (hex or rgb/rgba)
+    function toRgba(c, a) {
+      if (c.startsWith('#')) {
+        const hex = c.replace('#', '');
+        const r = parseInt(hex.substring(0,2), 16);
+        const g = parseInt(hex.substring(2,4), 16);
+        const b = parseInt(hex.substring(4,6), 16);
+        return `rgba(${r},${g},${b},${a})`;
+      }
+      // already rgb/rgba — just swap the alpha
+      return c.replace(/rgba?\(([^)]+)\)/, (_, inner) => {
+        const parts = inner.split(',').slice(0, 3);
+        return `rgba(${parts.join(',')},${a})`;
+      });
+    }
+
     const gradFill = ctx.createLinearGradient(0, PAD.top, 0, PAD.top + innerH);
-    gradFill.addColorStop(0, color.replace(')', ',0.25)').replace('rgb', 'rgba'));
+    gradFill.addColorStop(0, toRgba(color, fillAlpha));
     gradFill.addColorStop(1, 'rgba(0,0,0,0)');
 
     ctx.beginPath();
@@ -212,6 +269,7 @@ function drawLineChart(canvas, data, options = {}) {
       ctx.fill();
     }
   }
+
 
   // Gradient line
   const lineGrad = ctx.createLinearGradient(PAD.left, 0, W - PAD.right, 0);
@@ -249,7 +307,7 @@ function drawLineChart(canvas, data, options = {}) {
   }
 
   // X labels
-  ctx.fillStyle = 'rgba(255,255,255,0.3)';
+  ctx.fillStyle = textColor || 'rgba(255,255,255,0.3)';
   ctx.font = '9px Inter, sans-serif';
   ctx.textAlign = 'center';
   for (let i = 0; i < labels.length; i++) {
@@ -282,7 +340,10 @@ function drawBarChart(canvas, data, options = {}) {
   const barStep = barW + barGap;
 
   // Grid
-  ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+  const cs = getComputedStyle(document.documentElement);
+  const gridColor = cs.getPropertyValue('--chart-grid').trim();
+  const textColor = cs.getPropertyValue('--chart-text').trim();
+  ctx.strokeStyle = gridColor || 'rgba(255,255,255,0.05)';
   ctx.lineWidth = 1;
   for (let i = 0; i <= 4; i++) {
     const y = PAD.top + (i / 4) * innerH;
@@ -290,7 +351,7 @@ function drawBarChart(canvas, data, options = {}) {
     ctx.moveTo(PAD.left, y);
     ctx.lineTo(W - PAD.right, y);
     ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.25)';
+    ctx.fillStyle = textColor || 'rgba(255,255,255,0.25)';
     ctx.font = '9px Inter, sans-serif';
     ctx.textAlign = 'right';
     const val = Math.round(dataMax - (i / 4) * dataMax);
@@ -315,7 +376,7 @@ function drawBarChart(canvas, data, options = {}) {
   }
 
   // X labels
-  ctx.fillStyle = 'rgba(255,255,255,0.3)';
+  ctx.fillStyle = textColor || 'rgba(255,255,255,0.3)';
   ctx.font = '9px Inter, sans-serif';
   ctx.textAlign = 'center';
   for (let i = 0; i < labels.length; i++) {
@@ -399,66 +460,143 @@ function renderInsightCards(stats, score) {
 }
 
 // ─── Per-Site Section ─────────────────────────────────────────────────────────
-async function renderSites() {
-  const stats = await getDailyStats();
-  const siteStats = stats.siteStats || {};
+let currentSiteDays = 1;
+
+async function renderSites(days) {
+  if (days === undefined) days = currentSiteDays;
+  currentSiteDays = days;
+
   const container = $('sites-grid');
+  const summaryRow = $('sites-summary-row');
   if (!container) return;
 
-  const totalTime = Object.values(siteStats).reduce((s, v) => s + (v.time || 0), 0);
+  const history = await getAllDailyStats(days);
+  const aggregated = {};
 
-  if (Object.keys(siteStats).length === 0) {
+  for (const day of history) {
+    for (const [host, data] of Object.entries(day.siteStats || {})) {
+      if (!aggregated[host]) aggregated[host] = { time: 0, sessions: 0, longestSession: 0 };
+      aggregated[host].time += data.time || 0;
+      aggregated[host].sessions += data.sessions || 0;
+      aggregated[host].longestSession = Math.max(aggregated[host].longestSession, data.longestSession || 0);
+    }
+  }
+
+  const totalTime = Object.values(aggregated).reduce((s, v) => s + v.time, 0);
+  const totalSessions = Object.values(aggregated).reduce((s, v) => s + v.sessions, 0);
+  const topSiteEntry = Object.entries(aggregated).sort((a, b) => b[1].time - a[1].time)[0];
+  const rangeLabel = days === 1 ? 'Today' : `Last ${days} Days`;
+
+  if (summaryRow) {
+    summaryRow.innerHTML = `
+      <div class="sites-summary-card">
+        <div class="sites-summary-val">${formatDuration(totalTime)}</div>
+        <div class="sites-summary-lbl">Total Time &middot; ${rangeLabel}</div>
+      </div>
+      <div class="sites-summary-card">
+        <div class="sites-summary-val">${totalSessions}</div>
+        <div class="sites-summary-lbl">Total Sessions</div>
+      </div>
+      <div class="sites-summary-card">
+        <div class="sites-summary-val">${topSiteEntry ? (SITE_META[topSiteEntry[0]]?.name || topSiteEntry[0]) : '&mdash;'}</div>
+        <div class="sites-summary-lbl">Most Visited</div>
+      </div>
+    `;
+  }
+
+  if (Object.keys(aggregated).length === 0) {
     container.innerHTML = `
-      <div style="grid-column:1/-1;text-align:center;padding:40px;color:rgba(255,255,255,0.3)">
-        <div style="font-size:36px;margin-bottom:12px">📊</div>
-        <div>No site data yet. Start browsing tracked sites to see your breakdown.</div>
+      <div style="grid-column:1/-1;text-align:center;padding:40px;color:var(--text-lo)">
+        <div style="font-size:36px;margin-bottom:12px">&#x1F4CA;</div>
+        <div>No data for this period. Browse tracked sites to see your breakdown.</div>
       </div>
     `;
     return;
   }
 
   container.innerHTML = '';
+  const sorted = Object.entries(aggregated).sort((a, b) => b[1].time - a[1].time);
 
-  for (const [hostname, data] of Object.entries(siteStats)) {
-    const meta = SITE_META[hostname] || { emoji: '🌐', name: hostname, color: '#7c3aed' };
-    const pct = totalTime > 0 ? Math.round(((data.time || 0) / totalTime) * 100) : 0;
-
+  for (const [hostname, data] of sorted) {
+    const meta = SITE_META[hostname] || { icon: '<i class="fa-solid fa-globe"></i>', name: hostname, color: '#7c3aed' };
+    const pct = totalTime > 0 ? Math.round((data.time / totalTime) * 100) : 0;
     const card = document.createElement('div');
     card.className = 'site-card';
+    card.dataset.hostname = hostname;
     card.innerHTML = `
       <div class="site-card-header">
         <span class="site-card-fa-icon" style="color:${meta.color}">${meta.icon}</span>
         <div>
           <div class="site-card-name">${meta.name}</div>
+          <div style="font-size:10px;color:var(--text-lo)">Click for daily history</div>
         </div>
       </div>
       <div class="site-card-stats">
-        <div class="site-stat">
-          <div class="site-stat-val">${formatDuration(data.time || 0)}</div>
-          <div class="site-stat-lbl">Time</div>
-        </div>
-        <div class="site-stat">
-          <div class="site-stat-val">${data.sessions || 0}</div>
-          <div class="site-stat-lbl">Sessions</div>
-        </div>
-        <div class="site-stat">
-          <div class="site-stat-val">${formatDuration(data.longestSession || 0)}</div>
-          <div class="site-stat-lbl">Longest</div>
-        </div>
+        <div class="site-stat"><div class="site-stat-val">${formatDuration(data.time)}</div><div class="site-stat-lbl">Time</div></div>
+        <div class="site-stat"><div class="site-stat-val">${data.sessions}</div><div class="site-stat-lbl">Sessions</div></div>
+        <div class="site-stat"><div class="site-stat-val">${formatDuration(data.longestSession)}</div><div class="site-stat-lbl">Longest</div></div>
       </div>
       <div class="site-bar-wrap">
-        <div class="site-bar-label">
-          <span>Share of total</span>
-          <span>${pct}%</span>
-        </div>
+        <div class="site-bar-label"><span>Share of total</span><span>${pct}%</span></div>
         <div class="site-bar-track">
-          <div class="site-bar-fill" style="width: ${pct}%; background: linear-gradient(90deg, ${meta.color}80, ${meta.color})"></div>
+          <div class="site-bar-fill" style="width:${pct}%;background:linear-gradient(90deg,${meta.color}80,${meta.color})"></div>
         </div>
       </div>
     `;
+    card.addEventListener('click', () => showSiteDetail(hostname, meta));
     container.appendChild(card);
   }
+
+  // Wire range pills (remove old listeners by replacing with clone trick)
+  $$('#sites-range-select .pill').forEach((pill) => {
+    const clone = pill.cloneNode(true);
+    pill.parentNode.replaceChild(clone, pill);
+    clone.addEventListener('click', () => {
+      $$('#sites-range-select .pill').forEach((p) => p.classList.remove('active'));
+      clone.classList.add('active');
+      const dpanel = $('site-detail-panel');
+      if (dpanel) dpanel.style.display = 'none';
+      $$('.site-card').forEach((c) => c.classList.remove('selected'));
+      renderSites(parseInt(clone.dataset.days));
+    });
+  });
+
+  // Close detail
+  const closeBtn = $('site-detail-close');
+  if (closeBtn) {
+    const clone = closeBtn.cloneNode(true);
+    closeBtn.parentNode.replaceChild(clone, closeBtn);
+    clone.onclick = () => {
+      $('site-detail-panel').style.display = 'none';
+      $$('.site-card').forEach((c) => c.classList.remove('selected'));
+    };
+  }
 }
+
+async function showSiteDetail(hostname, meta) {
+  $$('.site-card').forEach((c) => c.classList.remove('selected'));
+  const sel = document.querySelector(`.site-card[data-hostname="${hostname}"]`);
+  if (sel) sel.classList.add('selected');
+
+  const panel = $('site-detail-panel');
+  const titleEl = $('site-detail-title');
+  const days = currentSiteDays;
+  if (titleEl) titleEl.textContent = `${meta.name} \u2014 Daily Time (Last ${days} Day${days > 1 ? 's' : ''})`;
+  panel.style.display = 'block';
+  panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+  const history = await getAllDailyStats(days);
+  const chartData = history.map((d) => Math.round(((d.siteStats?.[hostname]?.time) || 0) / 60000));
+  const chartLabels = history.map((d) => d.displayDate);
+
+  const canvas = $('site-detail-chart');
+  if (canvas) {
+    requestAnimationFrame(() => {
+      drawBarChart(canvas, chartData, { labels: chartLabels, color: meta.color, color2: meta.color + '99', unit: 'm' });
+    });
+  }
+}
+
 
 // ─── Insights Full ────────────────────────────────────────────────────────────
 async function renderInsightsFull() {
@@ -622,6 +760,8 @@ async function renderSettings() {
 
 // ─── Init ─────────────────────────────────────────────────────────────────────
 async function init() {
+  await initTheme();
+
   // Date
   const dateEl = $('overview-date');
   if (dateEl) {
@@ -631,12 +771,13 @@ async function init() {
   }
 
   initNav();
+  initThemeToggle();
 
   // Nav section switching also loads per-section data lazily
   $$('.nav-item').forEach((item) => {
     item.addEventListener('click', async () => {
       const section = item.dataset.section;
-      if (section === 'sites') await renderSites();
+      if (section === 'sites') { chartsRendered.delete('sites'); await renderSites(); }
       if (section === 'insights') await renderInsightsFull();
       if (section === 'settings') await renderSettings();
     });

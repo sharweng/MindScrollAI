@@ -351,10 +351,12 @@ async function handleMessage(message, sender) {
       if (!session) return { ok: false, summary: null };
       const { generateLocalSummary } = await import('../utils/analytics.js');
       const summary = generateLocalSummary({
-        site: session.hostname,
-        capturedTexts: session.capturedTexts || [],
+        site:           session.hostname,
+        capturedTexts:  session.capturedTexts || [],
         scrollDistance: session.scrollDistance,
-        duration: getSessionDuration(session),
+        duration:       getSessionDuration(session),
+        intent:         session.intent || 'unknown',
+        doomScore:      session.doomScore || 0,
       });
       return { ok: true, summary };
     }

@@ -5,6 +5,15 @@
 
 import { getScoreColor, getScoreLabel, formatDuration, generateInsights } from '../utils/analytics.js';
 
+// ─── Apply saved theme immediately ───────────────────────────────────────────
+(function applyStoredTheme() {
+  chrome.storage.local.get('ui_theme', (result) => {
+    const theme = result.ui_theme ||
+      (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+    document.documentElement.setAttribute('data-theme', theme);
+  });
+})();
+
 // ─── Local session clock ──────────────────────────────────────────────────────
 let localSessionBaseMs  = 0;    // the duration snapshot we last got from SW
 let localSessionAnchor  = null; // wall-clock time when baseMs was captured (null = paused)

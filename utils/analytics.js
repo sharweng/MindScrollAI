@@ -136,40 +136,157 @@ export function generateInsights(stats, score) {
 
 /**
  * Generate an AI-style heuristic summary of what the user likely viewed.
- * This is the local fallback for the "Summarize my session" feature.
- * @param {object} sessionData - { site, capturedTexts, scrollDistance, duration }
+ * Uses TF-inspired keyword extraction on captured text snippets.
+ * @param {object} sessionData - { site, capturedTexts, scrollDistance, duration, intent, doomScore }
  * @returns {string} Markdown-formatted summary
  */
 export function generateLocalSummary(sessionData) {
-  const { site, capturedTexts = [], scrollDistance = 0, duration = 0 } = sessionData;
-  const minutes = Math.round(duration / 60000);
-  const scrollMeters = (scrollDistance / 96 / 39.37).toFixed(1); // px → inches → meters
+  const {
+    site         = 'the feed',
+    capturedTexts = [],
+    scrollDistance = 0,
+    duration       = 0,
+    intent         = 'unknown',
+    doomScore      = 0,
+  } = sessionData;
 
-  // Deduplicate and filter captured texts
-  const unique = [...new Set(capturedTexts.map((t) => t.trim()).filter((t) => t.length > 15))];
-  const sample = unique.slice(0, 5);
+  const minutes      = Math.round(duration / 60000);
+  const scrollMeters = (scrollDistance / 96 / 39.37).toFixed(1);
+  const scorePercent = Math.round((doomScore || 0) * 100);
 
-  const lines = [
-    `**Session on ${site}** — ${minutes} min, ${scrollMeters}m of scrolling`,
-    '',
-    '**You likely saw content about:**',
-  ];
+  // ── Clean and filter snippets ──────────────────────────────────────────────
+  const JUNK_RE = /^(like|share|comment|follow|views?|reply|retweet|repost|save|send|watch|read more|see more|sponsored|promoted|advertisement|just now|\d+[kmb]?\s*(likes?|views?|followers?)|•|\.)+$/i;
 
-  if (sample.length > 0) {
-    sample.forEach((t) => {
-      const truncated = t.length > 80 ? t.slice(0, 80) + '…' : t;
-      lines.push(`• ${truncated}`);
-    });
-  } else {
-    lines.push('• Various posts and videos (content not captured)');
+  const snippets = capturedTexts
+    .map((t) => t.trim())
+    .filter((t) => t.length > 20 && !JUNK_RE.test(t));
+
+  const uniqueSnippets = [...new Set(snippets)];
+
+  // ── Keyword extraction ─────────────────────────────────────────────────────
+  const STOPWORDS = new Set([
+    'the','a','an','and','or','but','in','on','at','to','for','of','with',
+    'is','are','was','were','be','been','being','have','has','had','do',
+    'does','did','will','would','could','should','may','might','shall',
+    'its','it','this','that','these','those','i','you','he','she','we',
+    'they','me','him','her','us','them','my','your','his','our','their',
+    'what','which','who','how','when','where','why','if','then','than',
+    'so','as','by','from','up','about','into','through','during','here',
+    'there','all','both','each','few','more','most','other','some','such',
+    'no','not','only','same','than','too','very','just','because','while',
+    'although','though','already','also','still','yet','now','get','got',
+    'can','like','want','know','said','says','make','made','take','took',
+    'new','one','two','three','even','back','over','after','before','off',
+    'out','re','de','s','t','ve','ll','d','m','im','dont','ive','thats',
+    'youre','hes','shes','were','theyre','ive','ill','id','its',
+  ]);
+
+  const wordFreq = {};
+  for (const snippet of uniqueSnippets) {
+    const words = snippet
+      .toLowerCase()
+      .replace(/[^a-z0-9\s'-]/g, ' ')
+      .split(/\s+/);
+    for (const word of words) {
+      const clean = word.replace(/^['-]+|['-]+$/g, '');
+      if (clean.length < 3 || STOPWORDS.has(clean)) continue;
+      wordFreq[clean] = (wordFreq[clean] || 0) + 1;
+    }
   }
 
-  lines.push('');
-  lines.push('_Nothing critical missed — you\'re all caught up!_ 🧘');
+  // Sort by frequency, take top keywords
+  const topKeywords = Object.entries(wordFreq)
+    .filter(([, count]) => count >= 1)
+    .sort(([, a], [, b]) => b - a)
+    .slice(0, 12)
+    .map(([word]) => word);
 
-  // Future API hook: replace this function body with a Gemini API call
-  // when the user provides an API key in settings.
-  // See: utils/ai-engine.js → summarizeWithAPI()
+  // ── Build topic clusters ───────────────────────────────────────────────────
+  // Group snippets that share a top keyword
+  const topicMap = {};
+  for (const keyword of topKeywords.slice(0, 6)) {
+    const related = uniqueSnippets.filter((s) =>
+      s.toLowerCase().includes(keyword)
+    );
+    if (related.length > 0) topicMap[keyword] = related[0]; // best example snippet
+  }
+
+  // ── Format snippet as a readable bullet ───────────────────────────────────
+  function formatSnippet(text) {
+    const t = text.replace(/\s+/g, ' ').trim();
+    return t.length > 100 ? t.slice(0, 97) + '…' : t;
+  }
+
+  // ── Site display name ──────────────────────────────────────────────────────
+  const siteNames = {
+    'facebook.com': 'Facebook',
+    'instagram.com': 'Instagram',
+    'tiktok.com': 'TikTok',
+    'youtube.com': 'YouTube',
+    'x.com': 'X (Twitter)',
+    'reddit.com': 'Reddit',
+    'pinterest.com': 'Pinterest',
+  };
+  const siteName = siteNames[site] || site;
+
+  // ── Intent label ──────────────────────────────────────────────────────────
+  const intentLabel = {
+    research:      '🔍 Research',
+    entertainment: '🎬 Entertainment',
+    habitual:      '🔁 Habitual Scrolling',
+    unknown:       '📱 General Browsing',
+  }[intent] || '📱 General Browsing';
+
+  // ── Build the summary ─────────────────────────────────────────────────────
+  const lines = [];
+
+  // Header stats
+  lines.push(`**📊 ${siteName} — ${minutes > 0 ? minutes + ' min' : 'brief session'}**`);
+  if (parseFloat(scrollMeters) > 0) {
+    lines.push(`_${scrollMeters}m scrolled · ${intentLabel} · Doom score ${scorePercent}%_`);
+  } else {
+    lines.push(`_${intentLabel} · Doom score ${scorePercent}%_`);
+  }
+  lines.push('');
+
+  if (topKeywords.length > 0) {
+    lines.push('**🔑 Main topics you encountered:**');
+    // Show top keywords as a tag-style list
+    const tagLine = topKeywords.slice(0, 8).map((k) => `\`${k}\``).join('  ');
+    lines.push(tagLine);
+    lines.push('');
+  }
+
+  // Sample snippets grouped by topic
+  if (Object.keys(topicMap).length > 0) {
+    lines.push('**💬 Content that appeared in your feed:**');
+    let count = 0;
+    for (const [, snippet] of Object.entries(topicMap)) {
+      if (count >= 4) break;
+      lines.push(`• ${formatSnippet(snippet)}`);
+      count++;
+    }
+    lines.push('');
+  } else if (uniqueSnippets.length > 0) {
+    // Fallback: just show some snippets if topic clustering didn't work
+    lines.push('**💬 Content snippets from your session:**');
+    uniqueSnippets.slice(0, 4).forEach((s) => {
+      lines.push(`• ${formatSnippet(s)}`);
+    });
+    lines.push('');
+  } else {
+    lines.push('_Content details unavailable for this session — text capture may not have matched this page layout._');
+    lines.push('');
+  }
+
+  // Wellness note
+  if (scorePercent >= 70) {
+    lines.push('⚠️ **High doom-scroll score detected.** This session had a lot of passive, habit-driven content.');
+  } else if (intent === 'research') {
+    lines.push('✅ **Purposeful browsing detected.** You seemed to be looking for something specific.');
+  } else {
+    lines.push('🧘 _You\'re all caught up. Nothing critical missed._');
+  }
 
   return lines.join('\n');
 }
