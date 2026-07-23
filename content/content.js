@@ -704,6 +704,13 @@
     overlay.setAttribute('role', 'dialog');
     overlay.setAttribute('aria-label', 'MindScroll AI Wellness Check');
 
+    // Apply saved theme to overlay
+    chrome.storage.local.get('ui_theme', (result) => {
+      const theme = result.ui_theme ||
+        (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+      overlay.setAttribute('data-theme', theme);
+    });
+
     overlay.innerHTML = `
       <div class="ms-card" id="ms-card">
         <div class="ms-header">

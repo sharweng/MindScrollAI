@@ -365,13 +365,9 @@ function drawBarChart(canvas, data, options = {}) {
     const x = PAD.left + i * barStep + barGap / 2;
     const y = PAD.top + innerH - barH;
 
-    const barGrad = ctx.createLinearGradient(0, y, 0, y + barH);
-    barGrad.addColorStop(0, color);
-    barGrad.addColorStop(1, color2 + '80');
-
     ctx.beginPath();
     ctx.roundRect(x, y, barW, barH, [4, 4, 0, 0]);
-    ctx.fillStyle = barGrad;
+    ctx.fillStyle = color;
     ctx.fill();
   }
 
@@ -396,8 +392,8 @@ function renderWellnessChart(scores) {
   // Need canvas size
   requestAnimationFrame(() => {
     drawLineChart(canvas, data, {
-      color: '#7c3aed',
-      color2: '#06b6d4',
+      color: '#6366f1',
+      color2: '#14b8a6',
       labels,
       max: 100,
       gradient: true,
@@ -417,8 +413,7 @@ async function renderTrendCharts() {
     requestAnimationFrame(() => {
       drawBarChart(scrollCanvas, scrollData, {
         labels,
-        color: '#7c3aed',
-        color2: '#06b6d4',
+        color: '#6366f1',
         unit: 'm',
       });
     });
@@ -431,8 +426,7 @@ async function renderTrendCharts() {
     requestAnimationFrame(() => {
       drawBarChart(sessionsCanvas, sessionsData, {
         labels,
-        color: '#06b6d4',
-        color2: '#a78bfa',
+        color: '#14b8a6',
         unit: '',
       });
     });
@@ -448,9 +442,8 @@ function renderInsightCards(stats, score) {
   container.innerHTML = '';
 
   insights.forEach((text) => {
-    // text format: '<i class="..."></i> Content'
     const iconMatch = text.match(/^(<i[^>]+><\/i>)/);
-    const iconHTML = iconMatch ? iconMatch[1] : '<i class="fa-solid fa-lightbulb" style="color:#fcd34d"></i>';
+    const iconHTML = iconMatch ? iconMatch[1] : '<i class="fa-solid fa-star" style="color:#f59e0b"></i>';
     const content = text.replace(/^(<i[^>]+><\/i>)\s*/, '');
     const card = document.createElement('div');
     card.className = 'insight-card';
@@ -506,7 +499,7 @@ async function renderSites(days) {
 
   if (Object.keys(aggregated).length === 0) {
     container.innerHTML = `
-      <div style="grid-column:1/-1;text-align:center;padding:40px;color:var(--text-lo)">
+      <div style="grid-column:1/-1;text-align:center;padding:40px;color:var(--text-3)">
         <div style="font-size:36px;margin-bottom:12px">&#x1F4CA;</div>
         <div>No data for this period. Browse tracked sites to see your breakdown.</div>
       </div>
@@ -528,7 +521,7 @@ async function renderSites(days) {
         <span class="site-card-fa-icon" style="color:${meta.color}">${meta.icon}</span>
         <div>
           <div class="site-card-name">${meta.name}</div>
-          <div style="font-size:10px;color:var(--text-lo)">Click for daily history</div>
+          <div style="font-size:10px;color:var(--text-3)">Click for daily history</div>
         </div>
       </div>
       <div class="site-card-stats">

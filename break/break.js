@@ -1,3 +1,10 @@
+// ── Apply saved theme immediately ─────────────────────────────────────────────
+chrome.storage.local.get('ui_theme', (result) => {
+  const theme = result.ui_theme ||
+    (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+  document.documentElement.setAttribute('data-theme', theme);
+});
+
 // ── Read URL params (fallback values only; actual timer comes from SW state) ──
 const params         = new URLSearchParams(location.search);
 const urlReturnTo    = params.get('return') || null;
