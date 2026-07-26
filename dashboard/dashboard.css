@@ -673,7 +673,7 @@ body {
   transition: all 0.3s ease;
 }
 .big-toggle input:checked + .big-toggle-track {
-  background: var(--bg-hover);
+  background: linear-gradient(90deg, var(--primary), var(--teal));
   border-color: transparent;
 }
 .big-toggle-track::after {
@@ -753,8 +753,8 @@ body {
 
 /* Settings sites grid */
 .settings-sites-grid {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
   gap: 6px;
 }
 

@@ -497,7 +497,7 @@ body {
   transition: all 0.25s ease;
 }
 .site-toggle input:checked + .site-toggle-track {
-  background: var(--bg-hover);
+  background: linear-gradient(90deg, var(--primary), var(--teal));
   border-color: transparent;
 }
 .site-toggle-track::after {
