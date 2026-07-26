@@ -209,6 +209,42 @@ async function handleMessage(message, sender) {
         return stats;
       });
 
+      // ── Persist captured content for AI "What You Missed" recap ──────────────
+      if (session.capturedTexts && session.capturedTexts.length > 0) {
+        try {
+          const todayKey = new Date().toISOString().split('T')[0];
+          const recapKey = 'session_recap';
+          const recapData = await new Promise((res) =>
+            chrome.storage.local.get(recapKey, (r) => res(r[recapKey] || {}))
+          );
+          if (!recapData[todayKey]) recapData[todayKey] = {};
+          if (!recapData[todayKey][hostname]) {
+            recapData[todayKey][hostname] = {
+              capturedTexts: [], totalDuration: 0, totalScrollDistance: 0,
+              intent: session.intent || 'unknown', doomScore: session.doomScore || 0,
+            };
+          }
+          const siteRecap = recapData[todayKey][hostname];
+          // Merge + deduplicate texts, cap at 80 snippets per site per day
+          const merged = [...new Set([...siteRecap.capturedTexts, ...session.capturedTexts])];
+          siteRecap.capturedTexts = merged.slice(0, 80);
+          siteRecap.totalDuration += duration;
+          siteRecap.totalScrollDistance += session.scrollDistance;
+          // Keep the highest doom score seen
+          siteRecap.doomScore = Math.max(siteRecap.doomScore, session.doomScore || 0);
+          // Update intent if we now have a more specific one
+          if (session.intent && session.intent !== 'unknown') siteRecap.intent = session.intent;
+
+          // Prune recap to last 7 days
+          const recapDays = Object.keys(recapData).sort().reverse();
+          if (recapDays.length > 7) recapDays.slice(7).forEach((k) => delete recapData[k]);
+
+          await new Promise((res) => chrome.storage.local.set({ [recapKey]: recapData }, res));
+        } catch (e) {
+          console.warn('[MindScroll SW] Could not persist session recap:', e);
+        }
+      }
+
       activeSessions.delete(tabId);
       await refreshWellnessScore();
       return { ok: true, duration, tabSwitchCount: session.tabSwitchCount };

@@ -103,7 +103,14 @@
 }
 
 /* ── Card ─────────────────────────────────────────────────────────────────── */
-
+.ms-card {
+  background: var(--ms-bg);
+  border: 1px solid var(--ms-border-a);
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: var(--ms-shadow);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 @keyframes ms-glow {
@@ -744,93 +751,5 @@
   display: flex;
   align-items: center;
   gap: 6px;
-
-#mindscroll-intervention,
-#mindscroll-intervention[data-theme="dark"] {
-  --ms-bg:         #1a1d27;
-  --ms-border:     rgba(255,255,255,0.08);
-  --ms-border-a:   rgba(99,102,241,0.3);
-  --ms-text-1:     #f1f5f9;
-  --ms-text-2:     #94a3b8;
-  --ms-text-3:     #475569;
-  --ms-primary:    #818cf8;
-  --ms-teal:       #14b8a6;
-  --ms-amber:      #f59e0b;
-  --ms-shadow:     0 8px 32px rgba(0,0,0,0.5);
-  --ms-stats-bg:   rgba(255,255,255,0.03);
-  --ms-msg-bg:     rgba(99,102,241,0.08);
-  --ms-divider:    rgba(255,255,255,0.06);
-  --ms-close-bg:   rgba(255,255,255,0.05);
-  --ms-close-color:#94a3b8;
-  --ms-btn-pri-bg: rgba(99,102,241,0.15);
-  --ms-btn-pri-br: rgba(99,102,241,0.4);
-  --ms-btn-pri-tx: #a5b4fc;
-  --ms-btn-sec-bg: rgba(20,184,166,0.08);
-  --ms-btn-sec-br: rgba(20,184,166,0.3);
-  --ms-btn-sec-tx: #5eead4;
-  --ms-btn-ter-bg: rgba(245,158,11,0.08);
-  --ms-btn-ter-br: rgba(245,158,11,0.3);
-  --ms-btn-ter-tx: #fbbf24;
-  --ms-sum-hd:     #5eead4;
-  --ms-sum-txt:    #94a3b8;
-  --ms-brk-title:  #a5b4fc;
-  --ms-brk-timer:  #14b8a6;
-  --ms-foc-title:  #fbbf24;
-  --ms-foc-opt-bg: rgba(245,158,11,0.10);
-  --ms-foc-opt-tx: #fbbf24;
-  --ms-input-bg:   rgba(255,255,255,0.05);
-  --ms-search-bg:  rgba(20,184,166,0.06);
-  --ms-search-tx:  #5eead4;
 }
-
-
-
-#mindscroll-intervention[data-theme="light"] {
-  --ms-bg:         #ffffff;
-  --ms-border:     rgba(15,23,42,0.10);
-  --ms-border-a:   rgba(79,70,229,0.25);
-  --ms-text-1:     #0f172a;
-  --ms-text-2:     #475569;
-  --ms-text-3:     #94a3b8;
-  --ms-primary:    #4f46e5;
-  --ms-teal:       #0d9488;
-  --ms-amber:      #d97706;
-  --ms-shadow:     0 8px 32px rgba(0,0,0,0.12);
-  --ms-stats-bg:   rgba(15,23,42,0.025);
-  --ms-msg-bg:     rgba(79,70,229,0.06);
-  --ms-divider:    rgba(15,23,42,0.08);
-  --ms-close-bg:   rgba(15,23,42,0.04);
-  --ms-close-color:#64748b;
-  --ms-btn-pri-bg: rgba(79,70,229,0.08);
-  --ms-btn-pri-br: rgba(79,70,229,0.25);
-  --ms-btn-pri-tx: #3730a3;
-  --ms-btn-sec-bg: rgba(13,148,136,0.07);
-  --ms-btn-sec-br: rgba(13,148,136,0.25);
-  --ms-btn-sec-tx: #0f766e;
-  --ms-btn-ter-bg: rgba(217,119,6,0.07);
-  --ms-btn-ter-br: rgba(217,119,6,0.25);
-  --ms-btn-ter-tx: #92400e;
-  --ms-sum-hd:     #0f766e;
-  --ms-sum-txt:    #475569;
-  --ms-brk-title:  #4f46e5;
-  --ms-brk-timer:  #0d9488;
-  --ms-foc-title:  #b45309;
-  --ms-foc-opt-bg: rgba(217,119,6,0.08);
-  --ms-foc-opt-tx: #92400e;
-  --ms-input-bg:   #f8fafc;
-  --ms-search-bg:  rgba(13,148,136,0.05);
-  --ms-search-tx:  #0f766e;
-}
-
-}
-
-/* ═══════════════════════════════════════════════════════════════════════════
-   LIGHT MODE OVERRIDES — every element that uses hardcoded rgba(255,255,255)
-   ═══════════════════════════════════════════════════════════════════════════ */
-#mindscroll-intervention#mindscroll-intervention#mindscroll-intervention#mindscroll-intervention#mindscroll-intervention#mindscroll-intervention#mindscroll-intervention#mindscroll-intervention#mindscroll-intervention#mindscroll-intervention#mindscroll-intervention#mindscroll-intervention/* Action buttons */
-#mindscroll-intervention#mindscroll-intervention#mindscroll-intervention#mindscroll-intervention#mindscroll-intervention#mindscroll-intervention/* Summary panel */
-#mindscroll-intervention#mindscroll-intervention#mindscroll-intervention#mindscroll-intervention/* Break panel */
-#mindscroll-intervention#mindscroll-intervention#mindscroll-intervention#mindscroll-intervention#mindscroll-intervention/* Focus panel */
-#mindscroll-intervention#mindscroll-intervention#mindscroll-intervention#mindscroll-intervention#mindscroll-intervention#mindscroll-intervention#mindscroll-intervention/* Toggle track off-state */
-#mindscroll-intervention/* Search note */
-#mindscroll-intervention
+

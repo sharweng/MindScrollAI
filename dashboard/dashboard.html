@@ -233,6 +233,31 @@
         <h1 class="section-title">AI Insights</h1>
         <p class="section-subtitle">Personalized observations about your digital habits</p>
       </div>
+
+      <!-- What You Missed AI Recap -->
+      <div class="recap-card" id="recap-card">
+        <div class="recap-header">
+          <div class="recap-header-left">
+            <div class="recap-icon-wrap">
+              <i class="fa-solid fa-brain"></i>
+            </div>
+            <div>
+              <div class="recap-title">What You Missed</div>
+              <div class="recap-subtitle">AI summary of content you scrolled through today</div>
+            </div>
+          </div>
+          <div class="recap-badge" id="recap-badge"></div>
+        </div>
+        <div class="recap-body" id="recap-body">
+          <!-- populated by JS -->
+          <div class="recap-loading">
+            <div class="recap-skeleton"></div>
+            <div class="recap-skeleton" style="width:80%"></div>
+            <div class="recap-skeleton" style="width:60%"></div>
+          </div>
+        </div>
+      </div>
+
       <div class="insights-full" id="insights-full">
         <!-- populated by JS -->
       </div>

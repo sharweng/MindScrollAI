@@ -619,7 +619,7 @@
     }
   }
 
-  async function endSession() {
+  async function endSession(showCheckin = false) {
     if (!state.sessionActive) return;
     state.sessionActive = false;
 
@@ -633,6 +633,12 @@
     }
 
     await sendMsg('SESSION_END', {});
+
+    // If leaving the site after at least 10s, show the standard check-in popup
+    // so they can summarize their session or review their stats.
+    if (showCheckin && getTotalElapsed() >= 10000) {
+      showIntervention(getTotalElapsed());
+    }
   }
 
   // ─── Intervention Overlay ─────────────────────────────────────────────────
@@ -826,9 +832,16 @@
 
     document.body.appendChild(overlay);
 
-    requestAnimationFrame(() => {
+    if (document.hidden) {
+      // Force reflow so it renders immediately and is fully visible when the user returns.
+      // requestAnimationFrame pauses when hidden, causing the "pop up" animation to delay until return.
+      void overlay.offsetWidth;
       overlay.classList.add('ms-visible');
-    });
+    } else {
+      requestAnimationFrame(() => {
+        overlay.classList.add('ms-visible');
+      });
+    }
 
     bindInterventionEvents(overlay);
   }
@@ -998,39 +1011,45 @@
     }, 400);
   }
 
+  // ─── Exit Wellness Check-In ───────────────────────────────────────────────
+  // Managed by a timer in visibilitychange
+  let exitCheckinTimer = null;
+
   // ─── Visibility / Page Lifecycle ──────────────────────────────────────────
   // KEY FIX: Do NOT call endSession/startSession on visibility change.
   // Instead, pause/resume the timer so accumulated time is preserved.
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
-      // Tab was hidden (minimized, switched away) — freeze the clock
       pauseTimer();
-
-      // Track evasion: count every hide
       state.tabSwitchCount++;
-
-      // Notify service worker to pause this session and log the tab switch
       sendMsg('SESSION_TAB_SWITCH', {
         hostname,
         tabSwitchCount: state.tabSwitchCount,
         elapsedMs: getTotalElapsed(),
       });
+
+      // 3-second timer: if user doesn't come back, end the session with a check-in
+      exitCheckinTimer = setTimeout(async () => {
+        exitCheckinTimer = null;
+        if (document.hidden && state.sessionActive) {
+          await endSession(true); // persist data and show exit check-in
+        }
+      }, 3000);
     } else {
-      // Tab is visible again — resume the clock from where we left off
+      // User returned — cancel the exit timer
+      if (exitCheckinTimer) {
+        clearTimeout(exitCheckinTimer);
+        exitCheckinTimer = null;
+      }
+
       resumeTimer();
-
-      // If on an excluded path, don't start/resume
       if (isExcludedPath()) return;
-
-      // Immediately tell the SW this session is active again (un-pause it)
-      // Don't wait for the 10-second SESSION_UPDATE interval.
       sendMsg('SESSION_RESUME', {
         hostname,
         elapsedMs: getTotalElapsed(),
         tabSwitchCount: state.tabSwitchCount,
       });
 
-      // If session somehow ended (e.g. settings change), restart it
       if (!state.sessionActive) {
         startSession();
       }
@@ -1038,6 +1057,7 @@
   });
 
   window.addEventListener('beforeunload', () => {
+    if (exitCheckinTimer) clearTimeout(exitCheckinTimer);
     pauseTimer();
     endSession();
   });

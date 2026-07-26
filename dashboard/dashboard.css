@@ -719,9 +719,12 @@ body {
   height: 18px;
   border-radius: 50%;
   background: white;
-  
+  box-shadow: 0 0 0 2px rgba(99,102,241,0.5), 0 2px 6px rgba(0,0,0,0.25);
+  border: 2px solid var(--primary);
   cursor: pointer;
+  transition: transform 0.15s ease;
 }
+.big-range::-webkit-slider-thumb:hover { transform: scale(1.2); }
 
 .range-value {
   font-size: 11px;
@@ -886,6 +889,268 @@ body {
   transition: opacity 0.3s ease;
 }
 .save-status.visible { opacity: 1; }
+
+/* ── What You Missed — AI Recap Card ────────────────────────────────────────── */
+.recap-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-a);
+  border-radius: var(--radius);
+  margin-bottom: 20px;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+  animation: fade-in 0.4s ease;
+}
+
+.recap-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 20px;
+  background: linear-gradient(135deg, rgba(99,102,241,0.12) 0%, rgba(20,184,166,0.08) 100%);
+  border-bottom: 1px solid var(--border);
+  gap: 12px;
+}
+
+.recap-header-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.recap-icon-wrap {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--primary) 0%, var(--teal) 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  color: #fff;
+  flex-shrink: 0;
+  box-shadow: 0 0 16px rgba(99,102,241,0.4);
+}
+
+.recap-title {
+  font-family: var(--font-head);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-1);
+}
+
+.recap-subtitle {
+  font-size: 11px;
+  color: var(--text-3);
+  margin-top: 2px;
+}
+
+.recap-badge {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--primary-lt);
+  background: rgba(99,102,241,0.12);
+  border: 1px solid rgba(99,102,241,0.25);
+  border-radius: 20px;
+  padding: 4px 12px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.recap-body { padding: 20px; }
+
+/* Site tabs */
+.recap-site-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.recap-site-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 20px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  font-family: var(--font-body);
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.recap-site-tab:hover {
+  border-color: var(--border-a);
+  color: var(--text-1);
+}
+
+.recap-site-tab.active {
+  background: rgba(99,102,241,0.12);
+  border-color: var(--primary);
+  color: var(--primary-lt);
+}
+
+.recap-site-tab-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+/* Site summary panel */
+.recap-site-panel { animation: fade-in 0.25s ease; }
+
+.recap-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.recap-meta-chip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--text-3);
+  background: var(--bg-hover);
+  border-radius: 6px;
+  padding: 3px 8px;
+}
+
+.recap-meta-chip i { font-size: 10px; }
+
+/* Topic tags */
+.recap-topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.recap-topic-tag {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--primary-lt);
+  background: rgba(99,102,241,0.1);
+  border: 1px solid rgba(99,102,241,0.2);
+  border-radius: 6px;
+  padding: 3px 9px;
+  letter-spacing: 0.2px;
+}
+
+/* Content snippets */
+.recap-snippets-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--text-3);
+  margin-bottom: 8px;
+}
+
+.recap-snippets {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.recap-snippet {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-2);
+  line-height: 1.55;
+  padding: 8px 10px;
+  background: var(--bg-hover);
+  border-radius: 8px;
+  border-left: 2px solid rgba(99,102,241,0.35);
+}
+
+.recap-snippet-bullet {
+  color: var(--primary-lt);
+  font-size: 10px;
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+
+/* Doom indicator */
+.recap-doom-row {
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.recap-doom-label {
+  font-size: 10.5px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.recap-doom-bar-track {
+  flex: 1;
+  height: 5px;
+  background: var(--border);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.recap-doom-bar-fill {
+  height: 100%;
+  border-radius: 3px;
+  transition: width 0.8s ease;
+}
+
+.recap-doom-pct {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-2);
+  min-width: 30px;
+  text-align: right;
+}
+
+/* Empty / no-data state */
+.recap-empty {
+  text-align: center;
+  padding: 32px 20px;
+  color: var(--text-3);
+}
+
+.recap-empty-icon {
+  font-size: 32px;
+  margin-bottom: 10px;
+  opacity: 0.4;
+}
+
+.recap-empty-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+  margin-bottom: 6px;
+}
+
+.recap-empty-desc {
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+/* Skeleton loader */
+.recap-loading { display: flex; flex-direction: column; gap: 10px; }
+
+.recap-skeleton {
+  height: 14px;
+  width: 100%;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--border) 25%, var(--bg-hover) 50%, var(--border) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+}
 
 /* ── Animations ──────────────────────────────────────────────────── */
 @keyframes fade-in {

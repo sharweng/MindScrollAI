@@ -666,6 +666,165 @@ function getRecommendation(score, stats) {
   return 'Stay consistent with your break habits and keep sessions under 20 minutes for best results.';
 }
 
+// ─── What You Missed — AI Recap Card ─────────────────────────────────────────
+
+async function renderRecapCard() {
+  const body    = $('recap-body');
+  const badge   = $('recap-badge');
+  if (!body) return;
+
+  // Load today's recap data
+  const todayKey = new Date().toISOString().split('T')[0];
+  const recapData = await new Promise((res) =>
+    chrome.storage.local.get('session_recap', (r) => res((r.session_recap || {})[todayKey] || null))
+  );
+
+  if (!recapData || Object.keys(recapData).length === 0) {
+    body.innerHTML = `
+      <div class="recap-empty">
+        <div class="recap-empty-icon"><i class="fa-solid fa-satellite-dish"></i></div>
+        <div class="recap-empty-title">Nothing captured yet today</div>
+        <div class="recap-empty-desc">
+          Browse a tracked site (TikTok, Instagram, YouTube…) and MindScroll AI will
+          summarize the content you scrolled through right here.
+        </div>
+      </div>`;
+    if (badge) badge.textContent = 'No data yet';
+    return;
+  }
+
+  const sites = Object.keys(recapData);
+  if (badge) badge.textContent = `${sites.length} site${sites.length > 1 ? 's' : ''} today`;
+
+  // Keyword extractor (mirrors analytics.js generateLocalSummary logic)
+  const STOPWORDS = new Set([
+    'the','a','an','and','or','but','in','on','at','to','for','of','with',
+    'is','are','was','were','be','been','being','have','has','had','do',
+    'does','did','will','would','could','should','may','might','shall',
+    'its','it','this','that','these','those','i','you','he','she','we',
+    'they','me','him','her','us','them','my','your','his','our','their',
+    'what','which','who','how','when','where','why','if','then','than',
+    'so','as','by','from','up','about','into','through','during','here',
+    'there','all','both','each','few','more','most','other','some','such',
+    'no','not','only','same','than','too','very','just','because','while',
+    'although','though','already','also','still','yet','now','get','got',
+    'can','like','want','know','said','says','make','made','take','took',
+    'new','one','two','three','even','back','over','after','before','off',
+    'out','re','de','s','t','ve','ll','d','m','im','dont','ive','thats',
+  ]);
+  const JUNK_RE = /^(like|share|comment|follow|views?|reply|retweet|repost|save|send|watch|read more|see more|sponsored|promoted|advertisement|just now|\d+[kmb]?\s*(likes?|views?|followers?)|•|\.)+$/i;
+
+  function extractKeywords(texts) {
+    const snippets = texts
+      .map((t) => t.trim())
+      .filter((t) => t.length > 20 && !JUNK_RE.test(t));
+    const unique = [...new Set(snippets)];
+    const freq = {};
+    for (const s of unique) {
+      for (const w of s.toLowerCase().replace(/[^a-z0-9\s'-]/g, ' ').split(/\s+/)) {
+        const clean = w.replace(/^['-]+|['-]+$/g, '');
+        if (clean.length < 3 || STOPWORDS.has(clean)) continue;
+        freq[clean] = (freq[clean] || 0) + 1;
+      }
+    }
+    return Object.entries(freq)
+      .sort(([, a], [, b]) => b - a)
+      .slice(0, 10)
+      .map(([w]) => w);
+  }
+
+  function getCleanSnippets(texts) {
+    return [...new Set(
+      texts.map((t) => t.trim()).filter((t) => t.length > 25 && !JUNK_RE.test(t))
+    )].slice(0, 5);
+  }
+
+  function formatDur(ms) {
+    const m = Math.round(ms / 60000);
+    if (m < 1) return '<1 min';
+    return `${m} min`;
+  }
+
+  function doomColor(score) {
+    if (score >= 0.7) return '#ef4444';
+    if (score >= 0.5) return '#f59e0b';
+    return '#10b981';
+  }
+
+  const intentLabel = {
+    research:      '🔍 Research',
+    entertainment: '🎬 Entertainment',
+    habitual:      '🔁 Habitual',
+    unknown:       '📱 Browsing',
+  };
+
+  // Build tab + panel HTML
+  let tabsHtml = '<div class="recap-site-tabs">';
+  let panelsHtml = '';
+
+  sites.forEach((hostname, i) => {
+    const meta    = SITE_META[hostname] || { name: hostname, color: '#94a3b8', icon: '<i class="fa-solid fa-globe"></i>' };
+    const recap   = recapData[hostname];
+    const keywords = extractKeywords(recap.capturedTexts || []);
+    const snippets = getCleanSnippets(recap.capturedTexts || []);
+    const doomPct  = Math.round((recap.doomScore || 0) * 100);
+    const dur      = formatDur(recap.totalDuration || 0);
+
+    tabsHtml += `
+      <button class="recap-site-tab ${i === 0 ? 'active' : ''}" data-site="${hostname}">
+        <span class="recap-site-tab-dot" style="background:${meta.color}"></span>
+        ${meta.name}
+      </button>`;
+
+    const tagsHtml = keywords.length > 0
+      ? keywords.map((k) => `<span class="recap-topic-tag">${k}</span>`).join('')
+      : '<span style="font-size:11px;color:var(--text-3)">No clear topics detected</span>';
+
+    const snippetsHtml = snippets.length > 0
+      ? snippets.map((s) => `
+          <div class="recap-snippet">
+            <i class="fa-solid fa-quote-left recap-snippet-bullet"></i>
+            <span>${s.length > 120 ? s.slice(0, 117) + '…' : s}</span>
+          </div>`).join('')
+      : `<div style="font-size:12px;color:var(--text-3);padding:6px 0">
+          Content details unavailable — text capture may not match this page's layout.
+        </div>`;
+
+    panelsHtml += `
+      <div class="recap-site-panel ${i === 0 ? '' : 'hidden'}" id="recap-panel-${hostname.replace(/\./g, '-')}">
+        <div class="recap-meta-row">
+          <span class="recap-meta-chip"><i class="fa-solid fa-clock"></i> ${dur} scrolled</span>
+          <span class="recap-meta-chip"><i class="fa-solid fa-tag"></i> ${intentLabel[recap.intent] || '📱 Browsing'}</span>
+        </div>
+        <div class="recap-topics">${tagsHtml}</div>
+        ${snippets.length > 0 ? '<div class="recap-snippets-label">Content seen in your feed</div>' : ''}
+        <div class="recap-snippets">${snippetsHtml}</div>
+        <div class="recap-doom-row">
+          <span class="recap-doom-label">Doom-scroll score</span>
+          <div class="recap-doom-bar-track">
+            <div class="recap-doom-bar-fill" style="width:${doomPct}%; background:${doomColor(recap.doomScore || 0)}"></div>
+          </div>
+          <span class="recap-doom-pct">${doomPct}%</span>
+        </div>
+      </div>`;
+  });
+
+  tabsHtml += '</div>';
+  body.innerHTML = tabsHtml + panelsHtml;
+
+  // Tab switching
+  body.querySelectorAll('.recap-site-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      body.querySelectorAll('.recap-site-tab').forEach((t) => t.classList.remove('active'));
+      body.querySelectorAll('.recap-site-panel').forEach((p) => p.classList.add('hidden'));
+      tab.classList.add('active');
+      const panelId = 'recap-panel-' + tab.dataset.site.replace(/\./g, '-');
+      const panel = body.querySelector('#' + panelId);
+      if (panel) panel.classList.remove('hidden');
+    });
+  });
+}
+
 // ─── Settings ─────────────────────────────────────────────────────────────────
 let pendingSettings = null;
 
@@ -771,7 +930,7 @@ async function init() {
     item.addEventListener('click', async () => {
       const section = item.dataset.section;
       if (section === 'sites') { chartsRendered.delete('sites'); await renderSites(); }
-      if (section === 'insights') await renderInsightsFull();
+      if (section === 'insights') { await renderInsightsFull(); await renderRecapCard(); }
       if (section === 'settings') await renderSettings();
     });
   });
